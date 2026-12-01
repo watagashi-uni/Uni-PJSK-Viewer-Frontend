@@ -18,8 +18,8 @@ let modulePromise: Promise<SusToJsonModule> | null = null
 // Keep the Emscripten glue and binary on content-addressed URLs. They must be
 // deployed and cached as a pair: different Emscripten builds use incompatible
 // import module names (for example `env` versus minified `a`).
-const SUS_TO_JSON_GLUE_PATH = 'wasm/sus-to-json/sus_to_json_wasm.f519fc16.js'
-const SUS_TO_JSON_BINARY_PATH = 'wasm/sus-to-json/sus_to_json_wasm.5d16616d.wasm'
+const SUS_TO_JSON_GLUE_PATH = 'wasm/sus-to-json/sus_to_json_wasm.e615aa54.js'
+const SUS_TO_JSON_BINARY_PATH = 'wasm/sus-to-json/sus_to_json_wasm.49b906e1.wasm'
 
 const publicAssetUrl = (path: string): string => {
     const base = import.meta.env.BASE_URL || '/'

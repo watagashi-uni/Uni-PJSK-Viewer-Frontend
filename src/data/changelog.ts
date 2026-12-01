@@ -14,6 +14,15 @@ export interface Release {
  */
 export const releases: Release[] = [
   {
+    version: '2.22.4', date: '2026-12-01', title: '谱面转图片读谱修正',
+    changes: [
+      '谱面图片和 SUS 转 JSON 的读谱规则对照游戏重新核对：长条隐藏中继点的宽度、短音符和 Guide 终点的线型、同一时刻重复的变速与 BPM 现在和游戏内一致。',
+      '长条收尾后通道随即关闭，之后落在同一通道上的孤立节点不再接到上一条长条上。',
+      '长条通道只接受 0–f；用到 g–z 通道的 SUS 会和游戏里一样提示无法读取。',
+      '变速和音量行按游戏的写法读取：SUS 需保留 Windows 换行（CRLF），否则每行最后一项不会生效。',
+    ],
+  },
+  {
     version: '2.22.3', date: '2026-11-29', title: 'Connect Live 防剧透修正',
     changes: [
       'Connect Live 改为按公演开演时间判断是否剧透：虚拟 Live 提前开放、公演还没开演时，曲目同样隐藏；有多场公演的，后面还没开演的那场单独隐藏。',
