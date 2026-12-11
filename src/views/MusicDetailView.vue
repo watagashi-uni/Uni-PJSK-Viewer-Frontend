@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { formatDifficultyLevel } from '@/utils/playLevel'
+import PlayLevel from '@/components/PlayLevel.vue'
 import { ref, onMounted, computed, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useModalDialog } from '@/composables/useModalDialog'
 import { useSeoMeta, useHead } from '@unhead/vue'
@@ -1491,13 +1492,13 @@ const isExpired = computed(() => {
                     @click="selectedChartDifficulty = diff.musicDifficulty"
                   >
                     <span class="chart-tab-label">{{ difficultyLabels[diff.musicDifficulty] || diff.musicDifficulty.toUpperCase() }}</span>
-                    <span class="chart-tab-level">{{ formatDifficultyLevel(diff) }}</span>
+                    <span class="chart-tab-level"><PlayLevel :level="diff.playLevel" :plus="diff.isPlus" /></span>
                   </button>
                 </div>
                 <div class="chart-panel" :style="chartTabVars(selectedChart.musicDifficulty)">
                   <p class="chart-panel-meta">
                     <span class="chart-panel-label">{{ difficultyLabels[selectedChart.musicDifficulty] || selectedChart.musicDifficulty.toUpperCase() }}</span>
-                    <span>Lv.<b>{{ formatDifficultyLevel(selectedChart) }}</b></span>
+                    <span>Lv.<b><PlayLevel :level="selectedChart?.playLevel" :plus="selectedChart?.isPlus" /></b></span>
                     <span class="opacity-40">·</span>
                     <span><b>{{ selectedChart.totalNoteCount }}</b> COMBO</span>
                   </p>
@@ -1694,7 +1695,7 @@ const isExpired = computed(() => {
               {{ difficultyLabels[previewDifficultyData.musicDifficulty] || previewDifficultyData.musicDifficulty.toUpperCase() }}
             </span>
             <span v-if="previewDifficultyData" class="text-xs text-base-content/50 hidden sm:inline">
-              Lv.{{ formatDifficultyLevel(previewDifficultyData) }}
+              Lv.<PlayLevel :level="previewDifficultyData?.playLevel" :plus="previewDifficultyData?.isPlus" />
               <span class="mx-1">·</span>
               {{ previewDifficultyData.totalNoteCount }} COMBO
             </span>

@@ -72,16 +72,16 @@ import { useNotificationStore } from '@/stores/notification'
 import { useTranslationStore } from '@/stores/translations'
 import { useZh } from '@/composables/useZh'
 import PageHeader from '@/components/PageHeader.vue'
-import { Music as MusicIcon, Search, ArrowUpDown, Languages, Trophy, List, LayoutGrid, RefreshCw, Layers, Github, Camera, Loader2, Bell, BellRing, FilterX, SlidersHorizontal, ChevronDown, ListFilter, Play, Shuffle } from 'lucide-vue-next'
+import { Music as MusicIcon, Search, ArrowUpDown, Languages, Trophy, List, LayoutGrid, RefreshCw, Layers, Camera, Loader2, Bell, BellRing, FilterX, SlidersHorizontal, ChevronDown, ListFilter, Play, Shuffle } from 'lucide-vue-next'
 import { toPng } from 'html-to-image'
 import MusicCard from '@/components/MusicCard.vue'
+import PlayLevel from '@/components/PlayLevel.vue'
 import Pagination from '@/components/Pagination.vue'
 import AssetImage from '@/components/AssetImage.vue'
 import { toRomaji } from '@/utils/kanaToRomaji'
 import AccountSelector from '@/components/AccountSelector.vue'
-import { request } from '@/utils/request'
 import { APPEND_GRADIENT, DIFFICULTY_COLORS, difficultyBackground } from '@/utils/difficulty'
-import { formatPlayLevel, playLevelSortKey } from '@/utils/playLevel'
+import { playLevelSortKey } from '@/utils/playLevel'
 import { useCharacterName } from '@/composables/useCharacterName'
 import ZhText from '@/components/ZhText.vue'
 import MusicPlayButton from '@/components/player/MusicPlayButton.vue'
@@ -217,8 +217,6 @@ const gameCharacterUnits = ref<GameCharacterUnit[]>([])
 const outsideCharacters = ref<OutsideCharacter[]>([])
 const releaseConditions = ref<ReleaseCondition[]>([])
 const musicAchievements = ref<MusicAchievement[]>([])
-const pjskb30Map = ref<Map<string, number>>(new Map())
-const usePjskb30 = ref(true)
 const zhMusics = useZh('musics')
 const zhCollaborations = useZh('musicCollaborations')
 const translationStore = useTranslationStore()
@@ -422,7 +420,6 @@ const b30List = computed<B30Entry[]>(() => {
   const entries: B30Entry[] = []
   const diffMap = musicDifficultiesMap.value
   const resultsMap = musicResultsMap.value
-  const b30Map = pjskb30Map.value
 
   for (const [musicIdStr, diffResults] of Object.entries(resultsMap)) {
     const musicId = Number(musicIdStr)
@@ -431,8 +428,8 @@ const b30List = computed<B30Entry[]>(() => {
       if (rank !== 'AP' && rank !== 'FC') continue
       const intLevel = diffMap[musicId]?.[diff]
       if (intLevel === undefined) continue
-      // 是否使用 pjskb30 精准小数定数
-      const constant = usePjskb30.value ? (b30Map.get(`${musicId}-${diff}`) ?? intLevel) : intLevel
+      // 官方等级为定数，带 + 的按 .5 计（26+ → 26.5）
+      const constant = playLevelSortKey(intLevel, isPlusLevel(musicId, diff))
       const score = rank === 'AP' ? constant + 1.5 : constant
       entries.push({ musicId, difficulty: diff, rank, playLevel: constant, score })
     }
@@ -477,8 +474,10 @@ const levelGroupedMusics = computed(() => {
   
   for (const music of filteredMusics.value) {
     if (music.publishedAt > now || isExpired(music.id)) continue
-    const level = diffMap[music.id]?.[diff]
-    if (level === undefined) continue
+    const intLevel = diffMap[music.id]?.[diff]
+    if (intLevel === undefined) continue
+    // 带 + 的单独成组：26 < 26+ < 27
+    const level = playLevelSortKey(intLevel, isPlusLevel(music.id, diff))
     
     if (!groups[level]) {
       groups[level] = { musics: [], stats: { ap: 0, fc: 0, clear: 0, total: 0 } }
@@ -499,10 +498,6 @@ const levelGroupedMusics = computed(() => {
     }
   }
   
-  // 同一等级里 N+ 排在 N 后面
-  for (const group of Object.values(groups)) {
-    group.musics.sort((a, b) => Number(isPlusLevel(a.id, diff)) - Number(isPlusLevel(b.id, diff)))
-  }
   const sortedLevels = Object.keys(groups).map(Number).sort((a, b) => b - a)
   
   return sortedLevels.map(level => {
@@ -569,10 +564,6 @@ const musicDifficultyPlusMap = computed(() => {
 
 function isPlusLevel(musicId: number, diff: string): boolean {
   return musicDifficultyPlusMap.value[musicId]?.[diff] === true
-}
-
-function levelText(musicId: number, diff: string): string {
-  return formatPlayLevel(musicDifficultiesMap.value[musicId]?.[diff], isPlusLevel(musicId, diff))
 }
 
 const musicAchievementTotalMap = computed(() => {
@@ -1086,23 +1077,6 @@ const paginatedMusics = computed(() => {
   return filteredMusics.value.slice(start, start + pageSize)
 })
 
-async function loadPjskb30() {
-  try {
-    const resp = await request.fetchApi('/api/pjskb30')
-    if (!resp.ok) return
-    const text = await resp.text()
-    const map = new Map<string, number>()
-    for (const line of text.split('\n')) {
-      if (!line) continue
-      const [id, diff, val] = line.split('\t')
-      if (id && diff && val) map.set(`${id}-${diff}`, parseFloat(val))
-    }
-    pjskb30Map.value = map
-  } catch (e) {
-    console.error('加载 pjskb30 定数失败:', e)
-  }
-}
-
 async function loadData() {
   isLoading.value = true
   try {
@@ -1376,10 +1350,6 @@ watch(viewMode, async (newMode) => {
     setupObserver()
   } else {
     if (observer) observer.disconnect()
-  }
-  
-  if (newMode === 'b30' && pjskb30Map.value.size === 0) {
-    loadPjskb30()
   }
 })
 
@@ -1765,13 +1735,8 @@ watch(totalPages, (pages) => {
                 保存成图
               </button>
               
-              <label class="cursor-pointer label p-0 gap-2">
-                <span class="label-text">民间定数</span>
-                <input v-model="usePjskb30" type="checkbox" class="toggle toggle-primary toggle-sm" />
-              </label>
-              <div class="text-xs text-base-content/40 border-l border-base-300 pl-3 leading-tight flex flex-col gap-1 justify-center">
-                <div class="flex items-center gap-1">定数来源 <a href="https://github.com/auburnsummer/pjskb30" target="_blank" rel="noopener noreferrer" class="link link-hover flex items-center gap-1"><Github class="w-3 h-3" />pjskb30</a></div>
-                <div>民间定数，如有意见可以受着，或者写一整套更好的给项目提pr</div>
+              <div class="text-xs text-base-content/40 border-l border-base-300 pl-3 leading-tight flex items-center">
+                定数为官方等级，带 + 的按 .5 计
               </div>
             </div>
           </div>
@@ -1799,7 +1764,7 @@ watch(totalPages, (pages) => {
                     class="px-1.5 py-0.5 rounded text-[10px] font-bold"
                     :style="diffBackgroundStyle(entry.difficulty)"
                   >
-                    {{ diffLabels[entry.difficulty] }} {{ entry.playLevel.toFixed(1) }}
+                    {{ diffLabels[entry.difficulty] }} <PlayLevel :level="Math.floor(entry.playLevel)" :plus="entry.playLevel % 1 !== 0" />
                   </span>
                   <span
                     v-if="entry.rank === 'AP'"
@@ -1863,7 +1828,7 @@ watch(totalPages, (pages) => {
               class="px-3 py-0.5 rounded-full text-white font-black text-xl shadow-sm tracking-tighter"
               :style="diffBackgroundStyle(selectedDiffType)"
             >
-              {{ group.level.toFixed(0) }}
+              <PlayLevel :level="Math.floor(group.level)" :plus="group.level % 1 !== 0" />
             </span>
             <span class="text-xs text-base-content/50">{{ group.musics?.length || 0 }}首</span>
             <span v-if="showUserResults && hasSuiteData" class="flex gap-3 text-xs font-bold px-3 py-1 rounded-full shadow-sm bg-base-100 border border-base-200/50 text-base-content/80">
@@ -1890,12 +1855,6 @@ watch(totalPages, (pages) => {
                 :alt="music.title"
                 class="w-14 h-14 sm:w-[3.25rem] sm:h-[3.25rem] lg:w-[3.75rem] lg:h-[3.75rem] rounded shadow-sm transition-transform object-cover"
               />
-              <span
-                v-if="isPlusLevel(music.id, selectedDiffType)"
-                class="absolute top-0 left-0 px-1 rounded-br rounded-tl text-[10px] leading-tight font-black text-white shadow-sm"
-                :style="diffBackgroundStyle(selectedDiffType)"
-                :title="`${group.level}+`"
-              >+</span>
               <template v-if="showUserResults">
                 <img
                   v-if="musicResultsMap[music.id]?.[selectedDiffType] === 'AP'"
@@ -1978,7 +1937,7 @@ watch(totalPages, (pages) => {
                 </td>
                 <td v-for="d in allDifficulties" :key="d" class="text-center p-2">
                   <template v-if="musicDifficultiesMap[music.id]?.[d] !== undefined">
-                    <div class="text-xs text-base-content/50">{{ levelText(music.id, d) }}</div>
+                    <div class="text-xs text-base-content/50"><PlayLevel :level="musicDifficultiesMap[music.id]?.[d]" :plus="isPlusLevel(music.id, d)" /></div>
                     <template v-if="showUserResults">
                       <img
                         v-if="musicResultsMap[music.id]?.[d] === 'AP'"
@@ -2049,7 +2008,7 @@ watch(totalPages, (pages) => {
               <div class="grid grid-cols-6 gap-0.5 mt-auto">
                 <div v-for="d in allDifficulties" :key="d" class="flex flex-col items-center justify-center bg-base-200/50 rounded p-0.5">
                   <template v-if="musicDifficultiesMap[music.id]?.[d] !== undefined">
-                    <span class="text-[10px] leading-none font-bold mb-0.5" :style="diffTextStyle(d)">{{ levelText(music.id, d) }}</span>
+                    <span class="text-[10px] leading-none font-bold mb-0.5" :style="diffTextStyle(d)"><PlayLevel :level="musicDifficultiesMap[music.id]?.[d]" :plus="isPlusLevel(music.id, d)" /></span>
                     <template v-if="showUserResults">
                       <img
                         v-if="musicResultsMap[music.id]?.[d] === 'AP'"
@@ -2195,7 +2154,7 @@ watch(totalPages, (pages) => {
                 class="px-2 py-0.5 rounded text-xs font-bold leading-none"
                 :style="diffBackgroundStyle(entry.difficulty)"
               >
-                {{ diffLabels[entry.difficulty] }} {{ entry.playLevel.toFixed(1) }}
+                {{ diffLabels[entry.difficulty] }} <PlayLevel :level="Math.floor(entry.playLevel)" :plus="entry.playLevel % 1 !== 0" />
               </span>
               <span
                 v-if="entry.rank === 'AP'"
@@ -2221,7 +2180,7 @@ watch(totalPages, (pages) => {
           <span>{{ siteUrl }}</span>
         </div>
         <div>
-          定数来源: {{ usePjskb30 ? 'auburnsummer/pjskb30 (民间定数)' : '官方定数' }}
+          定数: 官方等级（带 + 按 .5 计）
         </div>
       </div>
     </div>

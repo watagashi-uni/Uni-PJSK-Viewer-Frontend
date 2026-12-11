@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ListFilter } from 'lucide-vue-next'
 import AssetImage from '@/components/AssetImage.vue'
+import PlayLevel from '@/components/PlayLevel.vue'
 import MusicPlayButton from '@/components/player/MusicPlayButton.vue'
 import MusicQueueButton from '@/components/player/MusicQueueButton.vue'
 import { DIFFICULTY_LABELS, DIFFICULTY_ORDER, difficultyStyle } from '@/utils/difficulty'
@@ -168,7 +169,7 @@ function selectArtist() {
           :style="difficultyStyle(diff)"
           :title="`${DIFFICULTY_LABELS[diff]}: ${levelText(diff)}`"
         >
-          <span class="text-xs font-black leading-none">{{ levelText(diff) }}</span>
+          <span class="text-xs font-black leading-none"><PlayLevel :level="difficulties[diff]" :plus="plusDifficulties?.[diff] === true" /></span>
         </div>
       </div>
 
