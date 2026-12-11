@@ -7,6 +7,7 @@ import AssetImage from '@/components/AssetImage.vue'
 import MusicPlayButton from '@/components/player/MusicPlayButton.vue'
 import MusicQueueButton from '@/components/player/MusicQueueButton.vue'
 import { DIFFICULTY_LABELS, DIFFICULTY_ORDER, difficultyStyle } from '@/utils/difficulty'
+import { formatPlayLevel } from '@/utils/playLevel'
 
 const props = defineProps<{
   id: number
@@ -19,6 +20,8 @@ const props = defineProps<{
   composer: string
   assetbundleName: string
   difficulties: Record<string, number>
+  // 带 + 的难度（如 26+）
+  plusDifficulties?: Record<string, boolean>
   categories: string[]
   collaborationLabel?: string
   ownershipStatus?: 'owned' | 'locked'
@@ -59,6 +62,10 @@ function getResultLabel(diff: string): string {
 const availableDifficulties = computed(() => {
   return DIFFICULTY_ORDER.filter(diff => props.difficulties[diff] !== undefined)
 })
+
+function levelText(diff: string): string {
+  return formatPlayLevel(props.difficulties[diff], props.plusDifficulties?.[diff] === true)
+}
 
 // 缩略图 URL
 const coverUrl = computed(() => {
@@ -159,9 +166,9 @@ function selectArtist() {
           :key="diff"
           class="flex-1 flex flex-col items-center justify-center rounded py-0.5 min-w-[1.2rem]"
           :style="difficultyStyle(diff)"
-          :title="`${DIFFICULTY_LABELS[diff]}: ${difficulties[diff]}`"
+          :title="`${DIFFICULTY_LABELS[diff]}: ${levelText(diff)}`"
         >
-          <span class="text-xs font-black leading-none">{{ difficulties[diff] }}</span>
+          <span class="text-xs font-black leading-none">{{ levelText(diff) }}</span>
         </div>
       </div>
 

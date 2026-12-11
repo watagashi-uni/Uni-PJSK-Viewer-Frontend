@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDifficultyLevel } from '@/utils/playLevel'
 import { ref, onMounted, computed, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useModalDialog } from '@/composables/useModalDialog'
 import { useSeoMeta, useHead } from '@unhead/vue'
@@ -64,6 +65,7 @@ interface MusicDifficulty {
   musicId: number
   musicDifficulty: string
   playLevel: number
+  isPlus?: boolean
   totalNoteCount: number
 }
 
@@ -806,7 +808,7 @@ async function openChartSvgPreview(diff: MusicDifficulty) {
       title: music.value.title,
       artist: music.value.composer || undefined,
       difficulty: difficultyLabels[diff.musicDifficulty] || diff.musicDifficulty.toUpperCase(),
-      playlevel: String(diff.playLevel),
+      playlevel: formatDifficultyLevel(diff),
       pixel: '240',
       skin: 'custom01' as const,
       jacket: coverUrl.value ? displayImageUrl(coverUrl.value) : undefined,
@@ -1489,13 +1491,13 @@ const isExpired = computed(() => {
                     @click="selectedChartDifficulty = diff.musicDifficulty"
                   >
                     <span class="chart-tab-label">{{ difficultyLabels[diff.musicDifficulty] || diff.musicDifficulty.toUpperCase() }}</span>
-                    <span class="chart-tab-level">{{ diff.playLevel }}</span>
+                    <span class="chart-tab-level">{{ formatDifficultyLevel(diff) }}</span>
                   </button>
                 </div>
                 <div class="chart-panel" :style="chartTabVars(selectedChart.musicDifficulty)">
                   <p class="chart-panel-meta">
                     <span class="chart-panel-label">{{ difficultyLabels[selectedChart.musicDifficulty] || selectedChart.musicDifficulty.toUpperCase() }}</span>
-                    <span>Lv.<b>{{ selectedChart.playLevel }}</b></span>
+                    <span>Lv.<b>{{ formatDifficultyLevel(selectedChart) }}</b></span>
                     <span class="opacity-40">·</span>
                     <span><b>{{ selectedChart.totalNoteCount }}</b> COMBO</span>
                   </p>
@@ -1692,7 +1694,7 @@ const isExpired = computed(() => {
               {{ difficultyLabels[previewDifficultyData.musicDifficulty] || previewDifficultyData.musicDifficulty.toUpperCase() }}
             </span>
             <span v-if="previewDifficultyData" class="text-xs text-base-content/50 hidden sm:inline">
-              Lv.{{ previewDifficultyData.playLevel }}
+              Lv.{{ formatDifficultyLevel(previewDifficultyData) }}
               <span class="mx-1">·</span>
               {{ previewDifficultyData.totalNoteCount }} COMBO
             </span>

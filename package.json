@@ -15,6 +15,7 @@
     "test:costume-preview:legacy": "node tests/costume-preview-legacy-browser.mjs",
     "test:player": "node --test tests/player.test.mjs tests/lyrics.test.mjs tests/musicVideos.test.mjs",
     "test:search": "node --test tests/globalSearch.test.mjs",
+    "test:play-level": "node --test tests/playLevel.test.mjs",
     "test:story": "node --test tests/storyPlayback.test.mjs tests/storyPlayerAssets.test.mjs",
     "test:story:browser": "node tests/story-player-browser.mjs",
     "test:translations": "node --test tests/translations.test.mjs"

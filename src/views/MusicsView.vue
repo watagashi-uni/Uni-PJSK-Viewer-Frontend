@@ -81,6 +81,7 @@ import { toRomaji } from '@/utils/kanaToRomaji'
 import AccountSelector from '@/components/AccountSelector.vue'
 import { request } from '@/utils/request'
 import { APPEND_GRADIENT, DIFFICULTY_COLORS, difficultyBackground } from '@/utils/difficulty'
+import { formatPlayLevel, playLevelSortKey } from '@/utils/playLevel'
 import { useCharacterName } from '@/composables/useCharacterName'
 import ZhText from '@/components/ZhText.vue'
 import MusicPlayButton from '@/components/player/MusicPlayButton.vue'
@@ -111,6 +112,7 @@ interface MusicDifficulty {
   musicId: number
   musicDifficulty: string
   playLevel: number
+  isPlus?: boolean
   totalNoteCount: number
 }
 
@@ -497,6 +499,10 @@ const levelGroupedMusics = computed(() => {
     }
   }
   
+  // 同一等级里 N+ 排在 N 后面
+  for (const group of Object.values(groups)) {
+    group.musics.sort((a, b) => Number(isPlusLevel(a.id, diff)) - Number(isPlusLevel(b.id, diff)))
+  }
   const sortedLevels = Object.keys(groups).map(Number).sort((a, b) => b - a)
   
   return sortedLevels.map(level => {
@@ -549,6 +555,25 @@ const musicDifficultiesMap = computed(() => {
   })
   return map
 })
+
+// 带 + 的难度（如 26+）：等级仍是整数，isPlus 单独标记；旧 master 没有这个字段
+const musicDifficultyPlusMap = computed(() => {
+  const map: Record<number, Record<string, boolean>> = {}
+  musicDifficulties.value.forEach(d => {
+    if (d.isPlus !== true) return
+    if (!map[d.musicId]) map[d.musicId] = {}
+    map[d.musicId]![d.musicDifficulty] = true
+  })
+  return map
+})
+
+function isPlusLevel(musicId: number, diff: string): boolean {
+  return musicDifficultyPlusMap.value[musicId]?.[diff] === true
+}
+
+function levelText(musicId: number, diff: string): string {
+  return formatPlayLevel(musicDifficultiesMap.value[musicId]?.[diff], isPlusLevel(musicId, diff))
+}
 
 const musicAchievementTotalMap = computed(() => {
   const result: Record<number, number> = {}
@@ -1018,8 +1043,9 @@ const filteredMusics = computed(() => {
     } else if (sortKey.value === 'id') {
       cmp = a.id - b.id
     } else if (sortKey.value === 'level') {
-      const levelA = musicDifficultiesMap.value[a.id]?.[selectedDiffType.value] || 0
-      const levelB = musicDifficultiesMap.value[b.id]?.[selectedDiffType.value] || 0
+      const diff = selectedDiffType.value
+      const levelA = playLevelSortKey(musicDifficultiesMap.value[a.id]?.[diff] || 0, isPlusLevel(a.id, diff))
+      const levelB = playLevelSortKey(musicDifficultiesMap.value[b.id]?.[diff] || 0, isPlusLevel(b.id, diff))
       cmp = levelA - levelB
       if (cmp === 0) cmp = a.publishedAt - b.publishedAt
     }
@@ -1864,6 +1890,12 @@ watch(totalPages, (pages) => {
                 :alt="music.title"
                 class="w-14 h-14 sm:w-[3.25rem] sm:h-[3.25rem] lg:w-[3.75rem] lg:h-[3.75rem] rounded shadow-sm transition-transform object-cover"
               />
+              <span
+                v-if="isPlusLevel(music.id, selectedDiffType)"
+                class="absolute top-0 left-0 px-1 rounded-br rounded-tl text-[10px] leading-tight font-black text-white shadow-sm"
+                :style="diffBackgroundStyle(selectedDiffType)"
+                :title="`${group.level}+`"
+              >+</span>
               <template v-if="showUserResults">
                 <img
                   v-if="musicResultsMap[music.id]?.[selectedDiffType] === 'AP'"
@@ -1946,7 +1978,7 @@ watch(totalPages, (pages) => {
                 </td>
                 <td v-for="d in allDifficulties" :key="d" class="text-center p-2">
                   <template v-if="musicDifficultiesMap[music.id]?.[d] !== undefined">
-                    <div class="text-xs text-base-content/50">{{ musicDifficultiesMap[music.id]?.[d] }}</div>
+                    <div class="text-xs text-base-content/50">{{ levelText(music.id, d) }}</div>
                     <template v-if="showUserResults">
                       <img
                         v-if="musicResultsMap[music.id]?.[d] === 'AP'"
@@ -2017,7 +2049,7 @@ watch(totalPages, (pages) => {
               <div class="grid grid-cols-6 gap-0.5 mt-auto">
                 <div v-for="d in allDifficulties" :key="d" class="flex flex-col items-center justify-center bg-base-200/50 rounded p-0.5">
                   <template v-if="musicDifficultiesMap[music.id]?.[d] !== undefined">
-                    <span class="text-[10px] leading-none font-bold mb-0.5" :style="diffTextStyle(d)">{{ musicDifficultiesMap[music.id]?.[d] }}</span>
+                    <span class="text-[10px] leading-none font-bold mb-0.5" :style="diffTextStyle(d)">{{ levelText(music.id, d) }}</span>
                     <template v-if="showUserResults">
                       <img
                         v-if="musicResultsMap[music.id]?.[d] === 'AP'"
@@ -2075,6 +2107,7 @@ watch(totalPages, (pages) => {
             :composer="music.composer"
             :assetbundle-name="music.assetbundleName"
             :difficulties="musicDifficultiesMap[music.id] || EMPTY_OBJ"
+            :plus-difficulties="musicDifficultyPlusMap[music.id] || EMPTY_OBJ"
             :is-leak="isLeak(music)"
             :is-limited-time="isLimitedTime(music.id)"
             :is-expired="isExpired(music.id)"
