@@ -14,6 +14,12 @@ export interface Release {
  */
 export const releases: Release[] = [
   {
+    version: '2.22.7', date: '2026-12-11', title: '+ 难度对齐游戏',
+    changes: [
+      '难度等级的 + 改成和游戏一致：缩小后紧跟在数字右边，和数字垂直居中，不再是上标。',
+    ],
+  },
+  {
     version: '2.22.6', date: '2026-12-11', title: '+ 难度显示调整，B30 改用官方等级',
     changes: [
       'B30 定数改为官方等级，带 + 的难度按 .5 计（如 26+ 记作 26.5），不再使用民间定数，相关开关已移除。',

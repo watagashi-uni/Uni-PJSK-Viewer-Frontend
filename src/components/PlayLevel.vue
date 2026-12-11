@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 难度等级：数字后面跟一个缩小的上标 "+"（游戏内的写法，如 27⁺）
+// 难度等级：数字后面紧跟一个缩小的 "+"，和数字垂直居中对齐（游戏内的写法，如 28+）
 defineProps<{
   level: number | string | null | undefined
   plus?: boolean | null
@@ -17,10 +17,9 @@ defineProps<{
 }
 
 .play-level-plus {
-  display: inline-block;
-  margin-left: 0.04em;
-  font-size: 0.62em;
+  margin-left: 0.02em;
+  font-size: 0.6em;
   line-height: 1;
-  vertical-align: 0.55em;
+  vertical-align: 0.2em;
 }
 </style>
