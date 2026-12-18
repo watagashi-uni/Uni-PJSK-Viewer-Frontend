@@ -34,6 +34,7 @@ import type { EventData } from '@/types/master'
 import { renderCustomScoreJsonToSvg, renderSusToSvg, type Sus2ImgFrontendResult } from '@/vendor/sekai-sus2img'
 import { displayImageUrl } from '@/utils/derivedAssets'
 import { expandCompactChart, isCompactChart } from '@/utils/officialChartJson'
+import { versionedChartUrl } from '@/utils/chartVersions'
 import ChartJudgmentPreview from '@/components/ChartJudgmentPreview.vue'
 import { DIFFICULTY_COLORS, DIFFICULTY_LABELS, difficultyBackground, difficultyStyle } from '@/utils/difficulty'
 import { trackEvent } from '@/utils/analytics'
@@ -816,8 +817,9 @@ async function openChartSvgPreview(diff: MusicDifficulty) {
       isOfficial: true,
       interactiveJudgment: true,
     }
-    // 预览用 Sekai 发布的紧凑谱面 JSON（与 SUS 转换结果相同，附带技能/Fever）；缺失时回退 SUS
-    const scoreJson = await fetch(`${susUrl}.v1.json`)
+    // 预览用 Sekai 发布的紧凑谱面 JSON（与 SUS 转换结果相同，附带技能/Fever），地址带内容哈希，
+    // 谱面重新生成后不会读到缓存里的旧文件；缺失时回退 SUS
+    const scoreJson = await fetch(await versionedChartUrl(`${susUrl}.v1.json`))
       .then(async (response) => {
         if (!response.ok) return null
         const compact: unknown = await response.json()

@@ -14,6 +14,12 @@ export interface Release {
  */
 export const releases: Release[] = [
   {
+    version: '2.22.8', date: '2026-12-18', title: '谱面预览用上重新生成的官方谱面',
+    changes: [
+      '歌曲详情的谱面预览会自动用上重新生成的官方谱面，不再读到浏览器缓存里的旧文件；例如「ダイジョブですか？」MASTER 后半段的变速已和游戏一致。',
+    ],
+  },
+  {
     version: '2.22.7', date: '2026-12-11', title: '+ 难度对齐游戏',
     changes: [
       '难度等级的 + 改成和游戏一致：缩小后紧跟在数字右边，和数字垂直居中，不再是上标。',
