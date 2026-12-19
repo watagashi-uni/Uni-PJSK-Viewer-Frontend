@@ -132,6 +132,16 @@ export function findRuntimePart(
     })
 }
 
+/**
+ * 头上什么都不戴的 head 部件（未設定）。不少角色的默认 head 是自带饰品的整头模型，
+ * 单独的饰品要戴在这个空头上，否则会和默认头自带的饰品叠在一起。
+ */
+export function bareHeadCostume3dId(roleData: RuntimeRoleData): number {
+    const bare = roleData.registry.find(entry =>
+        entry.status === 'empty' && runtimePartSlot(entry) === 'head_optional')
+    return bare?.costume3dId ?? roleData.defaults.headCostume3dId
+}
+
 /** 一个角色的展示动作：身体动作包的地址，加上内嵌在角色运行时包里的表情动作 */
 export interface RuntimeRoleMotion {
     motionUrl: string

@@ -14,6 +14,12 @@ const code = ts.transpileModule(script.content, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText
 
+// The registry helpers are plain functions: use the real ones, without their network side.
+const registryModule = {}
+new Function('require', 'exports', ts.transpileModule(readFileSync(new URL('../src/utils/haruki3dRegistry.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText)(() => ({}), registryModule)
+
 const makeNode = type => ({
   type, props: {}, children: [], parent: null, text: '', style: {},
   getBoundingClientRect: () => ({ width: 700, height: 500 }),
@@ -87,12 +93,12 @@ function mountPreview(props, options = {}) {
       PJSK_3D_BASIS_PATH: '/basis/', isWebGL2Supported: () => true,
     },
     '@/utils/haruki3dRegistry': {
+      ...registryModule,
       async loadRuntimeRoleData(characterId, unit) {
         roles.push(`${characterId}:${unit}`)
         if (options.missingRole) throw new Error('该角色暂无完整的 3D role catalog')
-        return { defaults: { bodyCostume3dId: 1, headCostume3dId: 2, hairCostume3dId: 3 }, registry: [] }
+        return { defaults: { bodyCostume3dId: 1, headCostume3dId: 2, hairCostume3dId: 3 }, registry: options.registry ?? [] }
       },
-      findRuntimePart: () => undefined, runtimePartSlot: entry => entry.partType,
     },
     'haruki-3d-engine/internal': {
       Haruki3DEngine: FakeEngine, createHaruki3DKernelRuntime: () => kernel, previewLightDefaults: {},
@@ -113,6 +119,9 @@ function mountPreview(props, options = {}) {
     },
     'three/examples/jsm/controls/OrbitControls.js': { OrbitControls: class {} },
     three: {},
+    '@/utils/analytics': { trackEvent() {} },
+    '@/composables/useCharacterName': { useCharacterName: () => ({ characterName: character => `${character?.id ?? ''}` }) },
+    '@/components/ZhText.vue': { default: { props: ['text'], render() { return Vue.h('span', this.text) } } },
   }
   const output = { exports: {} }
   new Function('require', 'module', 'exports', code)(name => {
@@ -189,6 +198,24 @@ test('costume details retain their own unit selector when no parent unit is supp
     select.props['onUpdate:modelValue']('light_music_club')
     await flush()
     assert.equal(preview.recipes.at(-1).roleId, '21:light_music_club')
+  } finally { preview.close() }
+})
+
+test('a separate head accessory goes on the bare head, not on a default head with its own accessory', async () => {
+  const part = (costume3dId, partType, headCostume3dAssetbundleType, status = 'planned') => ({ costume3dId, partType, headCostume3dAssetbundleType, status })
+  const registry = [
+    part(2, 'head', 'head_and_hair'), part(4, 'head', 'head_and_hair'),
+    part(5, 'head_optional', 'head_only', 'empty'), part(6, 'head_optional', 'head_only'), part(3, 'hair', 'head_and_hair'),
+  ]
+  const preview = mountPreview({ characterId: 21, unit: 'piapro', selection: { body: null, head: null, hair: null } }, { registry })
+  const heads = () => [preview.recipes.at(-1).headCostume3dId, preview.recipes.at(-1).headOptionalCostume3dId]
+  const choose = async id => { preview.state.selection = { body: null, head: { costume3dId: id }, hair: null }; await flush(); return heads() }
+  try {
+    await preview.click('加载 3D 预览')
+    assert.deepEqual(heads(), [2, null], 'nothing chosen: the default head')
+    assert.deepEqual(await choose(6), [5, 6], 'separate accessory')
+    assert.deepEqual(await choose(5), [5, 5], '未設定')
+    assert.deepEqual(await choose(4), [4, null], 'whole head')
   } finally { preview.close() }
 })
 

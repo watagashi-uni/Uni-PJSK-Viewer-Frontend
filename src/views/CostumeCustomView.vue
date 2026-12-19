@@ -50,6 +50,8 @@ type PickerPart = 'body' | 'head' | 'hair'
 
 interface PickerItem {
   key: string
+  /** 列表里显示的名字：整套的名字，空头饰显示自己的（未設定） */
+  name: string
   partType: PickerPart
   group: CostumeGroup
   part: CostumePart
@@ -218,8 +220,13 @@ function itemList(partType: PickerPart): PickerItem[] {
     )
     const firstVariant = usableVariants[0]
     if (!firstVariant) continue
+    // 空头饰和默认服装同组，用整套的名字会和自带饰品的默认头重名
+    const bareHead = partType === 'head'
+      ? findRuntimePart(roleData, firstVariant.costume3dId, ['head_optional'])
+      : undefined
     items.push({
       key: `${characterId}:${partType}:${group.key}`,
+      name: (bareHead?.status === 'empty' && bareHead.name) || group.name,
       partType,
       group,
       part: { ...part, variants: usableVariants },
@@ -261,7 +268,7 @@ function buildOrderedItems(partType: PickerPart): PickerItem[] {
   let items = baseItems.value[partType]
   if (query) {
     items = items.filter(item =>
-      zhCostumes.searchText('name', item.group.name).toLowerCase().includes(query)
+      zhCostumes.searchText('name', item.name).toLowerCase().includes(query)
       || item.part.variants.some(variant =>
         variant.colorName.toLowerCase().includes(query)
         || String(variant.costume3dId).includes(query)
@@ -656,11 +663,11 @@ onBeforeUnmount(() => {
                     </span>
                     <CostumeThumb
                       :assetbundle-name="item.variant.assetbundleName"
-                      :alt="item.group.name"
+                      :alt="item.name"
                       class="w-full aspect-square bg-base-200 rounded-md p-0.5"
                     />
-                    <p class="text-[10px] sm:text-xs font-medium truncate mt-1" :title="zhCostumes.inline('name', item.group.name)">
-                      <ZhText :text="item.group.name" table="costume3ds" path="name" sub-class="font-normal" />
+                    <p class="text-[10px] sm:text-xs font-medium truncate mt-1" :title="zhCostumes.inline('name', item.name)">
+                      <ZhText :text="item.name" table="costume3ds" path="name" sub-class="font-normal" />
                     </p>
                     <p class="text-[9px] sm:text-[10px] text-base-content/45 truncate">
                       {{ item.part.variants.length }} 色
@@ -688,7 +695,7 @@ onBeforeUnmount(() => {
                 >
                   <div class="flex items-center justify-between gap-2 mb-2">
                     <div class="min-w-0">
-                      <p class="text-sm font-semibold truncate" :title="zhCostumes.inline('name', activeColorSelection.group.name)"><ZhText :text="activeColorSelection.group.name" table="costume3ds" path="name" sub-class="font-normal text-xs" /></p>
+                      <p class="text-sm font-semibold truncate" :title="zhCostumes.inline('name', activeColorSelection.name)"><ZhText :text="activeColorSelection.name" table="costume3ds" path="name" sub-class="font-normal text-xs" /></p>
                       <p class="text-[10px] text-base-content/50">选择配色</p>
                     </div>
                     <span class="badge badge-primary badge-sm">{{ activeColorSelection.part.variants.length }} 色</span>
@@ -705,7 +712,7 @@ onBeforeUnmount(() => {
                     >
                       <CostumeThumb
                         :assetbundle-name="variant.assetbundleName"
-                        :alt="`${activeColorSelection.group.name} ${variant.colorName}`"
+                        :alt="`${activeColorSelection.name} ${variant.colorName}`"
                         class="w-full aspect-square rounded-md bg-base-200 p-0.5"
                       />
                       <p class="text-[9px] sm:text-[10px] truncate mt-1"><ZhText :text="variant.colorName" table="costume3ds" path="colorName" /></p>

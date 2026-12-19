@@ -14,6 +14,7 @@ let preconnectAdded = false
  *
  * recipe 组装规则（与游戏内 CostumeShop 一致）：
  * - 未选择的槽位用 role catalog 声明的角色默认部件补全；
+ * - 单独的发饰戴在空头（未設定）上，不和默认头自带的饰品叠加；
  * - 已选择但 registry 中不可用的部件直接提示暂无，不静默回退；
  * - 具体槽位以 role registry 的 headCostume3dAssetbundleType 为准；
  * - registry 标记 missing 的早期部件同样视为不可用。
@@ -25,6 +26,7 @@ import type { FaceMotionSet, Haruki3DEngine as Haruki3DEngineType } from 'haruki
 import { useMasterStore } from '@/stores/master'
 import { HARUKI_ORIGINAL_ENABLED, PJSK_3D_ASSETS_BASE_URL, PJSK_3D_BASIS_PATH, isWebGL2Supported } from '@/utils/haruki3d'
 import {
+  bareHeadCostume3dId,
   findRuntimePart,
   loadRuntimeRoleData,
   loadRuntimeRoleMotion,
@@ -215,6 +217,7 @@ async function buildRecipe() {
     if (slot === 'head') {
       headCostume3dId = head.costume3dId
     } else if (slot === 'head_optional') {
+      headCostume3dId = bareHeadCostume3dId(roleData)
       headOptionalCostume3dId = head.costume3dId
     }
   }
