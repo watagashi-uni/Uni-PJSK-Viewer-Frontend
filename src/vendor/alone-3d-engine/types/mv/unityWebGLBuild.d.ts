@@ -12,6 +12,8 @@ export type UnityWebGLBuildConfig = {
     matchWebGLToCanvasSize?: boolean;
     autoSyncPersistentDataPath?: boolean;
     arguments?: string[];
+    /** Resume behind a host loading cover without replaying the engine splash. */
+    harukiSkipSplash?: boolean;
     webglContextAttributes?: Omit<WebGLContextAttributes, "powerPreference"> & {
         /** Unity 2022's loader reads this as an Emscripten integer (2 = high performance). */
         powerPreference?: WebGLContextAttributes["powerPreference"] | 0 | 1 | 2;

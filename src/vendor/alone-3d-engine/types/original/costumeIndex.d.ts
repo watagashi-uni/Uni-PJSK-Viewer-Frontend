@@ -1,4 +1,5 @@
-import type { HeadHairCompatibility, PartRegistryEntry, RuntimeRoleCatalog, RuntimeRoleCatalogEntry } from "../parts/runtimePartComposer";
+import type { HeadHairCompatibility, PartRegistryEntry, RuntimeRole } from "../parts/runtimePartComposer";
+import { type Model3dMotionEntry } from "./model3dMotion";
 export type MasterCostume3d = {
     id: number;
     costume3dGroupId: number;
@@ -35,6 +36,8 @@ export type MasterGameCharacter = {
     figure: string;
     breastSize: string;
     height: number;
+    supportUnitType?: string;
+    unit?: string;
 };
 export type MasterGameCharacterUnit = {
     id: number;
@@ -55,6 +58,7 @@ export type MasterModelPattern = {
     headCostume3dId: number;
     hairCostume3dId: number;
 };
+export declare function costumeShopUnits(master: Pick<CostumeMaster, "gameCharacters" | "gameCharacterUnits">, characterId: number): string[];
 export type CostumeMaster = {
     costume3ds: MasterCostume3d[];
     costume3dModels: MasterCostume3dModel[];
@@ -64,28 +68,32 @@ export type CostumeMaster = {
     gameCharacterUnit3dMotions?: MasterGameCharacterUnit3dMotion[];
     costume3dModelNotAvailablePatterns: MasterModelPattern[];
     costume3dModelDefaultHairs: MasterModelPattern[];
-    version: string;
+    version?: string;
 };
 export type OriginalRegistryEntry = PartRegistryEntry & {
-    colorAssetbundleName?: string | null;
-    part?: string | null;
     attachNode?: string | null;
+    presetAlias?: boolean;
 };
 export declare const SPECIAL_HEAD_TYPES: readonly ["head_all", "head_front", "head_back"];
 export declare function resolveFaceBundle(exists: (name: string) => boolean, bundleName: string, headType?: string | null): string | null;
 export declare function buildPartRegistry(master: CostumeMaster, exists: (name: string) => boolean): OriginalRegistryEntry[];
 export declare function buildHeadHairCompatibility(master: CostumeMaster): HeadHairCompatibility;
-export declare function buildRoleCatalog(master: CostumeMaster): RuntimeRoleCatalog;
-export declare const COSTUME_MOTION_FALLBACK_BUNDLE = "model3d/motion/result/01";
-export declare const ORIGINAL_MOTION_SCHEME = "original-motion:";
-export declare function roleMotionBundle(master: CostumeMaster, characterId: number, unit: string | null, exists: (bundle: string) => boolean): string;
-export declare function buildRoleRuntime(master: CostumeMaster, role: RuntimeRoleCatalogEntry, exists: (bundle: string) => boolean): {
-    version: string;
-    role: {
-        characterId: number;
-        unit: string | null;
-    };
-    motionPackage: {
-        originalMotionBundle: string;
-    };
+export type CommonMaster = {
+    version?: string;
+    gameCharacters: MasterGameCharacter[];
+    gameCharacterUnits: MasterGameCharacterUnit[];
+    gameCharacterUnit3dMotions: MasterGameCharacterUnit3dMotion[];
 };
+export type CharacterMaster = Pick<CostumeMaster, "costume3ds" | "costume3dModels" | "character3ds" | "costume3dModelNotAvailablePatterns" | "costume3dModelDefaultHairs">;
+export declare function commonMaster(master: CostumeMaster): CommonMaster;
+export declare function characterMaster(master: CostumeMaster, characterId: number): CharacterMaster;
+export declare function buildRole(common: CommonMaster, character: CharacterMaster, characterId: number, unit: string | null): RuntimeRole;
+export type RoleIndex = {
+    masterVersion: string;
+    role: RuntimeRole;
+    units: string[];
+    motions: Model3dMotionEntry[];
+    registry: OriginalRegistryEntry[];
+    compatibility: HeadHairCompatibility;
+};
+export declare function buildRoleIndex(common: CommonMaster, character: CharacterMaster, characterId: number, unit: string | null, exists: (name: string) => boolean): RoleIndex;

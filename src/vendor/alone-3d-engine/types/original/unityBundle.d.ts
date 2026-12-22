@@ -4,6 +4,7 @@ export declare const enum ClassId {
     Transform = 4,
     Material = 21,
     MeshRenderer = 23,
+    Renderer = 25,
     Texture2D = 28,
     MeshFilter = 33,
     Mesh = 43,
@@ -13,7 +14,8 @@ export declare const enum ClassId {
     MonoBehaviour = 114,
     MonoScript = 115,
     SkinnedMeshRenderer = 137,
-    AssetBundle = 142
+    AssetBundle = 142,
+    RectTransform = 224
 }
 export type UnityGameObject = {
     m_Component: {
@@ -66,7 +68,8 @@ export declare class OriginalBundle {
     private readonly pathCache;
     readonly assetBundle: UnityAssetBundle;
     readonly cabName: string;
-    constructor(name: string, bytes: Uint8Array);
+    readonly size: number;
+    constructor(name: string, bytes: Uint8Array | Map<bigint, SerializedObject>);
     get objects(): Iterable<SerializedObject>;
     object(pathId: bigint): SerializedObject | null;
     local(pptr: PPtr | null | undefined): SerializedObject | null;

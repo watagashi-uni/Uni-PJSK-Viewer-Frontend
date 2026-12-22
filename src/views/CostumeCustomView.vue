@@ -81,6 +81,12 @@ const bodyUnit = ref('')
 
 const mainRoleData = ref<RuntimeRoleData | null>(null)
 const bodyRoleData = ref<RuntimeRoleData | null>(null)
+/** 预览用的角色和身体，和部件选择一起更新；直接用上面的选择会在数据加载期间拿旧衣服去配新角色 */
+const previewRole = ref<{
+  characterId: number
+  unit: string
+  bodyRole: { characterId: number; unit: string } | null
+} | null>(null)
 
 const selectedBody = ref<PickerItem | null>(null)
 const selectedHead = ref<PickerItem | null>(null)
@@ -190,8 +196,14 @@ function unitsFor(characterId: number | null): string[] {
   return character ? [character.unit] : []
 }
 
+/** 身体用哪个组合：和当前角色相同时跟着角色的组合走，换成别的角色时用对方的第一个组合 */
+function defaultBodyUnit(characterId: number | null): string {
+  return characterId === selectedCharacterId.value ? selectedUnit.value : (unitsFor(characterId)[0] ?? '')
+}
+
 const mainUnitOptions = computed(() => unitsFor(selectedCharacterId.value))
-const bodyUnitOptions = computed(() => unitsFor(effectiveBodyCharacterId.value))
+const bodyUnitOptions = computed(() =>
+  effectiveBodyCharacterId.value === selectedCharacterId.value ? [] : unitsFor(effectiveBodyCharacterId.value))
 
 function characterName(character: Character | null | undefined): string {
   if (!character) return ''
@@ -388,6 +400,11 @@ async function loadRoleData(resetAll: boolean) {
     if (generation !== roleLoadGeneration) return
     mainRoleData.value = main
     bodyRoleData.value = body
+    previewRole.value = {
+      characterId: mainCharacterId,
+      unit: mainUnit,
+      bodyRole: crossBodyEnabled.value ? { characterId: bodyCharacter, unit: targetUnit } : null,
+    }
     if (resetAll) {
       resetSelectionsToDefaults()
     } else {
@@ -426,9 +443,7 @@ function toggleCrossBody() {
   void beginRoleTransition(willEnable ? '正在开启跨角色身体…' : '正在恢复角色身体…', () => {
     crossBodyEnabled.value = willEnable
     bodyCharacterId.value = selectedCharacterId.value
-    bodyUnit.value = crossBodyEnabled.value
-      ? (unitsFor(bodyCharacterId.value)[0] ?? '')
-      : selectedUnit.value
+    bodyUnit.value = selectedUnit.value
   })
 }
 
@@ -437,7 +452,7 @@ function chooseBodyCharacter(characterId: number) {
   const character = characters.value.find(entry => entry.id === characterId)
   void beginRoleTransition(`正在加载 ${characterName(character)} 的身体…`, () => {
     bodyCharacterId.value = characterId
-    bodyUnit.value = unitsFor(characterId)[0] ?? ''
+    bodyUnit.value = defaultBodyUnit(characterId)
   })
 }
 
@@ -459,20 +474,12 @@ const motionCharacter = computed(() => previewMotionRole.value
   ? characters.value.find(entry => entry.id === previewMotionRole.value?.characterId)
   : undefined)
 
-const previewBodyRole = computed(() => {
-  if (!crossBodyEnabled.value || effectiveBodyCharacterId.value === null) return null
-  return {
-    characterId: effectiveBodyCharacterId.value,
-    unit: bodyUnit.value,
-  }
-})
-
 watch([selectedCharacterId, selectedUnit], ([characterId]) => {
   if (characterId === null || !selectedUnit.value) return
-  if (!crossBodyEnabled.value) {
-    bodyCharacterId.value = characterId
-    bodyUnit.value = selectedUnit.value
-  }
+  if (!crossBodyEnabled.value) bodyCharacterId.value = characterId
+  bodyUnit.value = bodyCharacterId.value === characterId
+    ? selectedUnit.value
+    : bodyUnit.value || defaultBodyUnit(bodyCharacterId.value)
   void loadRoleData(true)
 })
 
@@ -763,10 +770,11 @@ onBeforeUnmount(() => {
               </span>
             </div>
             <Costume3DPreview
-              :character-id="selectedCharacterId"
-              :unit="selectedUnit"
+              v-if="previewRole"
+              :character-id="previewRole.characterId"
+              :unit="previewRole.unit"
               :selection="previewSelection"
-              :body-role="previewBodyRole"
+              :body-role="previewRole.bodyRole"
               :motion-role="previewMotionRole"
             />
           </div>

@@ -1,4 +1,5 @@
 import { type OriginalBundle } from "./unityBundle";
+import type { PPtr } from "./unityFile";
 export declare const enum UnityBindingType {
     Transform = 4,
     SkinnedMeshRenderer = 137
@@ -17,6 +18,9 @@ export type UnityClipBinding = {
     customType: number;
     offset: number;
     dimension: number;
+    script?: string;
+    discrete?: boolean;
+    referencePaths?: (string | null | undefined)[];
 };
 export type UnityClipData = {
     name: string;
@@ -37,6 +41,7 @@ export type UnityClipData = {
         sampleRate: number;
         beginTime: number;
         samples: Float32Array;
+        discrete?: number[];
     };
     constants: Float32Array;
 };
@@ -48,6 +53,7 @@ type GenericBinding = {
     isPPtrCurve: number;
     isIntCurve: number;
     isSerializeReferenceCurve: number;
+    script?: PPtr;
 };
 type UnityAnimationClipObject = {
     m_Name: string;
@@ -83,11 +89,11 @@ type UnityAnimationClipObject = {
     };
     m_ClipBindingConstant: {
         genericBindings: GenericBinding[];
-        pptrCurveMapping: unknown[];
+        pptrCurveMapping: PPtr[];
     };
 };
-export declare function bindingDimension(typeID: number, attribute: number): 1 | 3 | 4;
-export declare function decodeUnityClip(raw: UnityAnimationClipObject): UnityClipData;
+export declare function bindingDimension(typeID: number, attribute: number): 1 | 4 | 3;
+export declare function decodeUnityClip(raw: UnityAnimationClipObject, generic?: OriginalBundle): UnityClipData;
 export declare function loadBundleClip(bundle: OriginalBundle, clipName: string): UnityClipData | null;
 export declare function unityClipLength(clip: UnityClipData): number;
 export declare function sampleUnityClip(clip: UnityClipData, time: number, out: Float32Array): Float32Array<ArrayBufferLike>;

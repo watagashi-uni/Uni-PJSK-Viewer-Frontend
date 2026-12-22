@@ -25,6 +25,10 @@ export type OfficialPass = {
     state: OfficialPassState;
     keywordSpace: string[];
     variants: OfficialVariant[];
+    grabs?: {
+        texture: string;
+        once: boolean;
+    }[];
 };
 export type OfficialProperty = {
     name: string;

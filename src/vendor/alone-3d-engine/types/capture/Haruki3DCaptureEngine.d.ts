@@ -1,4 +1,4 @@
-import type { PreviewLightState } from "../data/sampleScene";
+import type { PreviewLightState } from "../data/costumeShopLights";
 import { Haruki3DEngine as Haruki3DEngineCore, type PjskEngineOptions } from "../engine/Haruki3DEngine";
 import type { HarukiCaptureRolePartsRequest, HarukiPrepareCaptureFrameRequest } from "./captureTypes";
 export type Haruki3DCaptureEngineOptions = PjskEngineOptions & {

@@ -1,7 +1,6 @@
 import type * as THREE from "three";
 import type { OriginalPartProvider } from "../original/originalPartProvider";
-export { ORIGINAL_MOTION_SCHEME } from "../original/costumeIndex";
-export declare function originalMotionBundle(animationUrl: string | null | undefined): string | null;
+import type { Model3dMotionType } from "../original/model3dMotion";
 export declare function rendererMorphMeshes(node: THREE.Object3D, carrierBindings?: readonly {
     source: THREE.Object3D;
     target: THREE.Object3D;
@@ -24,6 +23,7 @@ export declare class CostumeShopMotion {
     constructor(provider: OriginalPartProvider);
     private resolve;
     preload(bundleNames: readonly string[]): Promise<void>;
+    loadMotion(gameCharacterId: number, unit: string | null, motionType: Model3dMotionType): Promise<string>;
     setupModel(root: THREE.Object3D, renderedMeshes: (node: THREE.Object3D) => THREE.Mesh[]): void;
     playMotion(character: string, motionBundle: string): void;
     takeCalmDown(): boolean;

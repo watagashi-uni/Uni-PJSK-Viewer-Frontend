@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import type { BodyAssetManifest, HeadAssetManifest, RawMaterialProperties } from "../../data/sampleScene";
+import type { RawMaterialProperties, RawMaterialTextureProperty } from "../../runtime/runtimeTypes";
+import type { RuntimeMaterialSlot } from "../../runtime/runtimeTypes";
 import { type OfficialShaderTable } from "../../materials/official/officialUnityMaterial";
 import type { UnityShaderGlobals } from "../../materials/official/unityShaderGlobals";
 import type { RuntimeTextureLoader } from "../runtimeTextureLoader";
@@ -10,6 +11,7 @@ import type { SekaiDirectionalLight } from "./sekaiLightComponents";
 import { SekaiCharacterEye, type SekaiCharacterEyeSerialized } from "./sekaiCharacterEye";
 export declare function loadOfficialShaderTable(shader: string): Promise<OfficialShaderTable>;
 export declare function resolveOfficialShaderName(raw: RawMaterialProperties): string;
+export declare function applyUnitySampler(texture: THREE.Texture, property: Pick<RawMaterialTextureProperty, "name" | "wrapU" | "wrapV" | "filterMode" | "anisoLevel">): void;
 export declare function readSekaiCharacterEyeSerialized(runtimeExtension: unknown): SekaiCharacterEyeSerialized;
 export type OfficialCharacter = {
     renderer: OfficialCharacterRenderer;
@@ -19,8 +21,8 @@ export type OfficialCharacter = {
 };
 export declare function installOfficialCharacter(options: {
     root: THREE.Object3D;
-    bodyAsset: BodyAssetManifest;
-    headAsset: HeadAssetManifest;
+    materialSlots: RuntimeMaterialSlot[];
+    characterId: number;
     textureLoader: RuntimeTextureLoader;
     globals: UnityShaderGlobals;
     directionalLight: SekaiDirectionalLight;
@@ -32,4 +34,8 @@ export declare function installOfficialCharacter(options: {
         shadow1: string;
         shadow2: string;
     } | null;
+    mv?: {
+        formation: number;
+        hairShadow: boolean;
+    };
 }): Promise<OfficialCharacter>;

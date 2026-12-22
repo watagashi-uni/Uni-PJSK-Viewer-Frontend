@@ -65,14 +65,14 @@ Variable notes:
 | [watagashi-uni/Sekai-SUS-Parser](https://github.com/watagashi-uni/Sekai-SUS-Parser) | SUS-to-JSON WebAssembly parser used before chart rendering | [MIT](https://github.com/watagashi-uni/Sekai-SUS-Parser/blob/main/LICENSE) |
 | [Team-Haruki/pjsekai-scores-rs](https://github.com/Team-Haruki/pjsekai-scores-rs) | Optional browser-side JSON-to-SVG renderer | [MIT](https://github.com/Team-Haruki/pjsekai-scores-rs/blob/main/LICENSE) |
 | [Sekai-World/MikuMikuWorld](https://github.com/Sekai-World/MikuMikuWorld) | Basis of the modified JSON-to-SUS exporter | [MIT](https://github.com/Sekai-World/MikuMikuWorld/blob/master/LICENSE) |
-| [Team-Haruki/Haruki-3D-Exporter](https://github.com/Team-Haruki/Haruki-3D-Exporter) | Costume 3D preview runtime asset export; author: storyxy3 | [MIT](https://github.com/Team-Haruki/Haruki-3D-Exporter/blob/main/LICENSE) |
+| [storyxy3/ALONE](https://github.com/storyxy3/ALONE) | Costume 3D preview engine | — |
 | [Team-Haruki/sekai-scenario-player](https://github.com/Team-Haruki/sekai-scenario-player) | Live2D story playback | [MIT](https://github.com/Team-Haruki/sekai-scenario-player/blob/main/LICENSE) |
 | [NeuraXmy/lunabot](https://github.com/NeuraXmy/lunabot) | Project reference | [MIT](https://github.com/NeuraXmy/lunabot/blob/master/LICENSE) |
 
 ### WebAssembly and generated JavaScript
 
 The repository checks in browser-ready artifacts. `npm run build` does **not**
-compile the C++ converters or the 3D exporter; Vite packages or copies their
+compile the C++ converters or the 3D engine; Vite packages or copies their
 prebuilt output.
 
 #### SUS to JSON and chart images
@@ -135,21 +135,18 @@ current conversion page.
 
 #### Costume 3D preview
 
-Costume preview runtime assets are produced by
-[Haruki-3D-Exporter](https://github.com/Team-Haruki/Haruki-3D-Exporter), authored
-by storyxy3 and released under MIT. The exporter converts Unity AssetBundles
-offline into browser-oriented, Brotli-compressed MessagePack runtime packages.
-The browser loads those packages through the prebuilt Haruki 3D Engine files in
-`src/vendor/haruki-3d-engine/`; its generated worker chunks and Brotli WASM live
-in the adjacent `assets/` directory.
+The preview renders the game's original asset bundles directly; nothing is
+exported or converted. The prebuilt engine in `src/vendor/alone-3d-engine/`
+reads them from a mirror laid out as `current.json`, `catalogs/`, `bundles/` and
+`master/characters/<id>.json`. Set `VITE_COSTUME_3D_BASE_URL` to use another
+mirror, for example in a development server.
 
-Files under `public/wasm/` and generated bundles under
-`src/vendor/haruki-3d-engine/` should be updated from their respective build
-outputs rather than edited by hand.
+Files under `public/wasm/` and `src/vendor/alone-3d-engine/` should be updated
+from their respective build outputs rather than edited by hand;
+`node scripts/vendor-3d-engine.mjs <ALONE checkout>` refreshes the engine.
 
-`npm run test:costume-preview` checks the preview's host behaviors (unit
-selection kept in sync with the renderer, retry after an initialization
-failure). `npm run test:costume-preview:legacy` loads a real model in a browser
-against a normal dev server at `http://127.0.0.1:5179` (or `BASE_URL`) and
-checks OrbitControls rotation, zoom, pan and unavailable-unit recovery; set
-`CHROMIUM_PATH` to use a local Chromium executable.
+`npm run test:costume-preview` checks the preview's host behaviors (role, body
+and motion selection, view controls, retry after a failure).
+`npm run test:costume-preview:browser` loads real models in a browser against a
+dev server at `http://127.0.0.1:5178` (or `BASE_URL`); set `CHROMIUM_PATH` to
+use a local Chromium executable.

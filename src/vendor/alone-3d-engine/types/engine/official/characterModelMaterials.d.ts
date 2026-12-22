@@ -45,7 +45,7 @@ export declare class CharacterModelMaterials {
     private readonly face;
     private readonly acc;
     private rendererFormationId;
-    private readonly stencilFormationId;
+    private stencilFormationId;
     private directionalLightRotation;
     private characterDirectionalLightData;
     private characterAction;
@@ -53,7 +53,7 @@ export declare class CharacterModelMaterials {
     constructor(renderers: CharacterModelRenderer[], head: () => CharacterHeadTransform | null);
     private allMaterials;
     setupRenderQueueAndStencil(): void;
-    setupFormation(formationId: number): void;
+    setupFormation(formationId: number, stencilFormationId?: number): void;
     setupDirectionalLight(rotation: () => UnityQuaternion, data: SekaiCharacterDirectionalLight): void;
     addCharacterAction(action: () => void): void;
     updateReflection(): void;

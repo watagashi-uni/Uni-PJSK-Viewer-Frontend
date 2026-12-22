@@ -1,0 +1,43 @@
+export declare function createMvFrameProfile(): {
+    ms: {
+        interval: number;
+        cpu: number;
+        xr8: number;
+        xrPreRender: number;
+        xrTracking: number;
+        cameraDraw: number;
+        xrPostRender: number;
+        xrStageCamera: number;
+        glHandoff: number;
+        timeline: number;
+        animation: number;
+        springs: number;
+        skinning: number;
+        particles: number;
+        viewPrep: number;
+        monitors: number;
+        subCamera: number;
+        sceneSubmit: number;
+        previewComposite: number;
+        arBloom: number;
+    };
+    work: {
+        previewRaf: number;
+        xrRaf: number;
+        xrRender: number;
+        cameraFrames: number;
+        repeatCameraFrames: number;
+        poseUpdates: number;
+        springSteps: number;
+        skinningUpdates: number;
+        particlePrepares: number;
+        scenePasses: number;
+        subCameraPasses: number;
+        monitorCaptures: number;
+        previewComposites: number;
+        arBloomPasses: number;
+        reticlePasses: number;
+    };
+};
+export type MvFrameProfile = ReturnType<typeof createMvFrameProfile>;
+export declare function endMvPhase(frame: MvFrameProfile | undefined, phase: keyof MvFrameProfile["ms"], start: number): number;

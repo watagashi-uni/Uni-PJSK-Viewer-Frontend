@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { RuntimeNumericArray } from "../runtime/runtimeTypes";
 import { UnityConstraintRuntime, type RuntimeConstraintDebug } from "./unityConstraintRuntime";
 export type PrefabHeadFollowDebug = {
     active: boolean;
@@ -6,11 +7,6 @@ export type PrefabHeadFollowDebug = {
     targetPath: string | null;
     reason: string | null;
     setupVersion?: string;
-    sourceScaleCorrection?: {
-        characterHeightMeters: number | null;
-        scale: number;
-        reason: string;
-    };
     targetCount?: number;
     targetPaths?: string[];
     mountedHeadRootCount?: number;
@@ -113,10 +109,57 @@ export type NativeMeshSkinBindingDiagnostics = {
     restMatrixSpreadBonePath: string | null;
 };
 export declare function applyUnityCharacterModelScale(graph: UnityPrefabSourceGraph, characterModelScale: number): THREE.Object3D<THREE.Object3DEventMap>;
+type RuntimeNativeMeshSource = {
+    partKind?: string;
+    meshPath?: string;
+    meshName?: string;
+    rendererPathId?: number;
+    rendererTransformPathId?: number | null;
+    rendererTransformPath?: string;
+    rootBonePathId?: number | null;
+    rootBonePath?: string | null;
+    bonePathIds?: number[];
+    bonePaths?: string[];
+    boneInverseBindMatrices?: RuntimeNumericArray;
+    submeshes?: RuntimeNativeSubmeshSource[];
+    positions?: RuntimeNumericArray;
+    normals?: RuntimeNumericArray;
+    tangents?: RuntimeNumericArray;
+    uv0?: RuntimeNumericArray;
+    uv1?: RuntimeNumericArray;
+    uv2?: RuntimeNumericArray;
+    colors?: RuntimeNumericArray;
+    skinIndices?: RuntimeNumericArray;
+    skinWeights?: RuntimeNumericArray;
+    morphTargets?: RuntimeNativeMorphTargetSource[];
+};
+type RuntimeNativeSubmeshSource = {
+    slotIndex: number;
+    materialKey: string;
+    materialFileId?: number;
+    materialPathId?: number;
+    materialName?: string;
+    start?: number;
+    count?: number;
+    indices?: RuntimeNumericArray;
+};
+type RuntimeNativeMorphTargetSource = {
+    name?: string;
+    indices?: RuntimeNumericArray;
+    hasPositionDeltas?: boolean;
+    positionDeltas?: RuntimeNumericArray;
+    hasNormalDeltas?: boolean;
+    normalDeltas?: RuntimeNumericArray;
+    hasTangentDeltas?: boolean;
+    tangentDeltas?: RuntimeNumericArray;
+};
 export declare function buildUnityPrefabSourceGraph(extension: unknown, meshCarrierRoot?: THREE.Object3D | null): UnityPrefabSourceGraph | null;
+export declare function buildUnityPartPrefabSourceGraph(extension: unknown): UnityPrefabSourceGraph | null;
 export declare function installUnityRuntimeNativeMeshes(graph: UnityPrefabSourceGraph, extension: unknown): NativeMeshInstallDiagnostics;
+export declare function buildUnityRuntimeNativeGeometry(source: RuntimeNativeMeshSource): THREE.BufferGeometry<THREE.NormalBufferAttributes, THREE.BufferGeometryEventMap> | null;
 export declare function syncUnityPrefabSourceGraph(graph: UnityPrefabSourceGraph, extension: unknown, characterModelScale: number, constraintRuntime?: {
     update(): RuntimeConstraintDebug;
-} | null): RuntimeConstraintDebug | null;
+} | null, applyConstraints?: boolean): RuntimeConstraintDebug | null;
 export declare function createUnityPrefabConstraintRuntime(graph: UnityPrefabSourceGraph, extension: unknown, characterModelScale: number): UnityConstraintRuntime | null;
 export declare function makeUnityPrefabHeadFollowDebugSnapshot(graph: UnityPrefabSourceGraph | null, extension: unknown, fallback: PrefabHeadFollowDebug): PrefabHeadFollowDebug;
+export {};

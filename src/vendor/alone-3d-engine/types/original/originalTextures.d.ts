@@ -10,6 +10,7 @@ export type OriginalTexturePayload = {
     height: number;
     format: number;
     data: Uint8Array;
+    mipCount?: number;
 };
 export declare function extractTexturePayload(bundle: OriginalBundle, pathId: bigint): OriginalTexturePayload;
 export type OriginalTextureCapabilities = {
@@ -17,6 +18,7 @@ export type OriginalTextureCapabilities = {
 };
 export declare function astcUnorm16ToHalf(c: number): number;
 export declare function createOriginalTexture(payload: OriginalTexturePayload, caps: OriginalTextureCapabilities): Promise<THREE.Texture>;
+export declare function decodeTexturePayloadRgba8(payload: OriginalTexturePayload): Promise<Uint8Array>;
 export declare class OriginalTextureSource {
     private readonly caps;
     private readonly payloads;
@@ -24,6 +26,8 @@ export declare class OriginalTextureSource {
     constructor(caps: OriginalTextureCapabilities);
     register(payloads: Record<string, OriginalTexturePayload>): void;
     has(uri: string): boolean;
+    payload(uri: string): OriginalTexturePayload | null;
+    define(uri: string, texture: () => Promise<THREE.Texture>): void;
     loadAsync(uri: string): Promise<THREE.Texture>;
     dispose(): void;
 }

@@ -1,22 +1,33 @@
 import type { PartRegistryEntry, PartRuntimePackage } from "../parts/runtimePartComposer";
+import { type RoleIndex } from "./costumeIndex";
+import type { Model3dMotionType } from "./model3dMotion";
 import type { UnityClipData } from "./unityAnimationClip";
-import type { OriginalPartType } from "./partBuilder";
+import { type HarukiCostumeShopContent, type HarukiCostumeSource } from "./originalContent";
 export declare class OriginalPartProvider {
-    private readonly baseUrl;
+    readonly content: HarukiCostumeShopContent;
+    readonly id: number;
     private worker;
     private nextId;
+    private readonly abort;
     private readonly pending;
+    private workerLoadFailures;
     private readonly built;
     private readonly clipBundles;
-    constructor(baseUrl: string);
-    build(entry: PartRegistryEntry, options: {
-        characterHeightMeters: number;
-        partType?: OriginalPartType;
-        bundleName?: string;
-    }): Promise<PartRuntimePackage>;
+    private readonly roleIndexes;
+    private readonly masters;
+    private inPlace;
+    constructor(content: HarukiCostumeShopContent);
+    private readonly host;
+    build(entry: PartRegistryEntry): Promise<PartRuntimePackage>;
     clips(bundleNames: readonly string[]): Promise<Record<string, UnityClipData[] | null>>;
+    private master;
+    costumeSources(characterId: number): Promise<HarukiCostumeSource[]>;
+    characterUnit(characterId: number): Promise<string | null>;
+    roleIndex(characterId: number, unit: string | null): Promise<RoleIndex>;
+    model3DMotionBundleName(gameCharacterId: number, unit: string | null, motionType: Model3dMotionType): Promise<string>;
     private post;
-    private request;
+    private answer;
     private createWorker;
     dispose(): void;
 }
+export declare function originalPartProviderFor(content: HarukiCostumeShopContent): OriginalPartProvider;

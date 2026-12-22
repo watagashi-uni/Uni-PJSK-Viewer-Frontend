@@ -22,6 +22,16 @@ export type CostumeShopViewerLayout = {
     shadowTexture: ScreenRect;
 };
 export declare function costumeShopViewerLayout(screenWidth: number, screenHeight: number): CostumeShopViewerLayout;
+export declare const ARCHIVE_COSTUME_VIEWER_LAYOUT: {
+    readonly viewerSize: readonly [759.55, 647.28];
+    readonly shadowAnchoredX: 35;
+};
+/**
+ * The archive viewer on a canvas of `screenWidth` x `screenHeight` pixels (origin bottom-left): the viewer fills the
+ * canvas height, so the square ModelTexture is the canvas height and centred, and one canvas unit is that height over
+ * 647.28.
+ */
+export declare function archiveCostumeViewerLayout(screenWidth: number, screenHeight: number): CostumeShopViewerLayout;
 export declare class UIParts3DCharacterViewer {
     private readonly studio;
     private readonly pointerList;

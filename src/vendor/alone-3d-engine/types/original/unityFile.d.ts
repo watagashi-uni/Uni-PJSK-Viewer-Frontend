@@ -54,5 +54,6 @@ export type SerializedFile = {
     targetPlatform: number;
     objects: Map<bigint, SerializedObject>;
     externals: SerializedExternal[];
+    objectTableOffset: number;
 };
 export declare function readSerializedFile(bytes: Uint8Array): SerializedFile;

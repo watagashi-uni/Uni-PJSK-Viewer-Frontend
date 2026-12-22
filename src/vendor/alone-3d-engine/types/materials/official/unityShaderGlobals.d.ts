@@ -3,8 +3,11 @@ export type UnityGlobalValue = number | readonly number[] | Float32Array | THREE
 export declare class UnityShaderGlobals {
     maximumLOD: number;
     private readonly values;
+    readonly enabledKeywords: Set<string>;
     private version;
     get revision(): number;
+    get performanceTime(): number;
+    setPerformanceTime(time: number): void;
     setFloat(name: string, value: number): void;
     setInt(name: string, value: number): void;
     setVector(name: string, x: number, y: number, z: number, w: number): void;

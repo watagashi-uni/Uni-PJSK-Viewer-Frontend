@@ -1,5 +1,5 @@
 <script lang="ts">
-// 只插入一次 3d-export 的 preconnect
+// 只插入一次资源域名的 preconnect
 let preconnectAdded = false
 </script>
 
@@ -7,10 +7,8 @@ let preconnectAdded = false
 /**
  * Costume3DPreview - 衣装 3D 预览
  *
- * 引擎按需加载。日常使用转换资源版 Haruki 3D Engine；本地开发可以切到原包预览用的 kernel。
- *
- * 相机交互（拖动旋转 / 滚轮及双指缩放）通过 internal 入口的 Haruki3DEngine
- * controlsFactory 注入 three 的 OrbitControls 实现（公开 kernel 不暴露相机）。
+ * 引擎（alone-3d-engine）按需加载，直接读取游戏原始资源包，用游戏衣装商店的相机、灯光和材质渲染。
+ * 视角由宿主控制：左右拖动转身，上下拖动移动画面，滚轮 / 双指捏合缩放。
  *
  * recipe 组装规则（与游戏内 CostumeShop 一致）：
  * - 未选择的槽位用 role catalog 声明的角色默认部件补全；
@@ -21,16 +19,13 @@ let preconnectAdded = false
  */
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { Box, RotateCcw, Maximize2, Minimize2 } from 'lucide-vue-next'
-import type { Haruki3DKernel } from 'haruki-3d-engine'
-import type { FaceMotionSet, Haruki3DEngine as Haruki3DEngineType } from 'haruki-3d-engine/internal'
+import type { Haruki3DKernel } from 'alone-3d-engine'
 import { useMasterStore } from '@/stores/master'
-import { HARUKI_ORIGINAL_ENABLED, PJSK_3D_ASSETS_BASE_URL, PJSK_3D_BASIS_PATH, isWebGL2Supported } from '@/utils/haruki3d'
+import { COSTUME_3D_BASE_URL, isWebGL2Supported, loadCostumeContent, onCostumeDownload } from '@/utils/haruki3d'
 import {
   bareHeadCostume3dId,
   findRuntimePart,
   loadRuntimeRoleData,
-  loadRuntimeRoleMotion,
-  runtimePartSlot,
 } from '@/utils/haruki3dRegistry'
 import type { CostumePart, CostumeColorVariant } from '@/types/costume'
 import { trackEvent } from '@/utils/analytics'
@@ -94,70 +89,52 @@ const unitNames: Record<string, string> = {
   street: 'Vivid BAD SQUAD', theme_park: 'Wonderlands×Showtime', school_refusal: '25时，在Nightcord。',
 }
 
-// 加载进度：引擎不暴露进度，且需要哪些包是解析过程中逐步发现的，无法事先知道总数。
-// 加载期间临时接管 fetch，按"已完成 / 已发现"做收敛式进度条（Content-Length
-// 是 CORS 安全头，可以直接读到流量）。
+// 加载进度：需要哪些包是解析过程中逐步发现的，无法事先知道总数，
+// 按"已完成 / 已发现"做收敛式进度条。
 const progressStarted = ref(0)
 const progressDone = ref(0)
 const progressBytes = ref(0)
 const progressText = computed(() => {
+  if (!progressStarted.value) return '正在读取衣装数据…'
   const mb = progressBytes.value / 1048576
   return `已加载 ${progressDone.value} / ${progressStarted.value} 个文件${mb > 0.05 ? ` · ${mb.toFixed(1)} MB` : ''}`
 })
 
-type PreviewKernel = Haruki3DKernel & Partial<{
-  setViewYawDegrees(degrees: number): void
-  setBackground(background: 'transparent' | 'archive'): Promise<void>
-}>
-let kernel: PreviewKernel | null = null
-let engineInstance: Haruki3DEngineType | null = null
+let kernel: Haruki3DKernel | null = null
 let resizeObserver: ResizeObserver | null = null
 let intersectionObserver: IntersectionObserver | null = null
 let viewerInView = true
-let originalFetch: typeof window.fetch | null = null
+let stopProgress: (() => void) | null = null
 let recipeLoadGeneration = 0
 let initializing = false
 let disposed = false
-let viewYaw = 0
-// 当前模型上播的是不是别的角色的动作（换回自己的动作时要让引擎重新套一次默认动作）
-let motionOverridden = false
-const motionError = ref('')
-let dragPointer: { id: number; startX: number; yaw: number } | null = null
 
-const assetsRoot = new URL(PJSK_3D_ASSETS_BASE_URL, window.location.href)
-const assetsOrigin = assetsRoot.origin
+// 视角：zoom 1 是游戏里最近的上半身视角，0.5 是最远的全身视角，超过 1 比游戏里更近
+const MIN_ZOOM = 0.5
+const MAX_ZOOM = 3
+let viewYaw = 0
+let viewZoom = MIN_ZOOM
+let viewHeight = 0
+// 画面高度对应的米数，用来把拖动的像素换算成镜头移动距离（引擎加载后替换）
+let studioFrameHeight: (zoom: number) => number = () => 1
+const pointers = new Map<number, { x: number; y: number }>()
 
 function beginProgress() {
   progressStarted.value = 0
   progressDone.value = 0
   progressBytes.value = 0
-  if (originalFetch) return
-  const baseFetch = window.fetch.bind(window)
-  originalFetch = window.fetch
-  window.fetch = async (input, init) => {
-    const url = typeof input === 'string' ? input : (input instanceof URL ? input.href : input.url)
-    const trackedUrl = new URL(url, window.location.href)
-    const tracked = trackedUrl.origin === assetsOrigin && trackedUrl.pathname.startsWith(assetsRoot.pathname)
-    if (tracked) progressStarted.value += 1
-    try {
-      const response = await baseFetch(input, init)
-      if (tracked) {
-        progressDone.value += 1
-        progressBytes.value += Number(response.headers.get('content-length')) || 0
-      }
-      return response
-    } catch (error) {
-      if (tracked) progressDone.value += 1
-      throw error
-    }
-  }
+  stopProgress ??= onCostumeDownload({
+    started: () => { progressStarted.value += 1 },
+    finished: bytes => {
+      progressDone.value += 1
+      progressBytes.value += bytes
+    },
+  })
 }
 
 function endProgress() {
-  if (originalFetch) {
-    window.fetch = originalFetch
-    originalFetch = null
-  }
+  stopProgress?.()
+  stopProgress = null
 }
 
 function isSupersededSelectionError(error: unknown): boolean {
@@ -184,11 +161,11 @@ function pickVariant(partType: string): CostumeColorVariant | null {
 async function buildRecipe() {
   const roleData = await loadRuntimeRoleData(props.characterId, effectiveUnit.value)
   const defaults = roleData.defaults
-  const bodyCharacterId = props.bodyRole?.characterId ?? props.characterId
-  const bodyUnit = props.bodyRole?.unit ?? effectiveUnit.value
-  const bodyRoleData = bodyCharacterId === props.characterId && bodyUnit === effectiveUnit.value
-    ? roleData
-    : await loadRuntimeRoleData(bodyCharacterId, bodyUnit)
+  // 同一个角色换身体不算跨角色，直接用当前组合的部件
+  const bodyRole = props.bodyRole && props.bodyRole.characterId !== props.characterId ? props.bodyRole : null
+  const bodyRoleData = bodyRole
+    ? await loadRuntimeRoleData(bodyRole.characterId, bodyRole.unit)
+    : roleData
   const body = pickVariant('body')
   const head = pickVariant('head')
   const hair = pickVariant('hair')
@@ -213,10 +190,9 @@ async function buildRecipe() {
     if (!headEntry) {
       throw new Error('所选发饰暂无 3D 模型')
     }
-    const slot = runtimePartSlot(headEntry)
-    if (slot === 'head') {
+    if (headEntry.partType === 'head') {
       headCostume3dId = head.costume3dId
-    } else if (slot === 'head_optional') {
+    } else {
       headCostume3dId = bareHeadCostume3dId(roleData)
       headOptionalCostume3dId = head.costume3dId
     }
@@ -224,56 +200,19 @@ async function buildRecipe() {
 
   return {
     roleId: `${props.characterId}:${effectiveUnit.value}`,
-    bodyRoleId: `${bodyCharacterId}:${bodyUnit}`,
-    bodyCostume3dId: body?.costume3dId ?? bodyRoleData.defaults.bodyCostume3dId,
+    bodyCostume3dId: bodyRole ? defaults.bodyCostume3dId : body?.costume3dId ?? defaults.bodyCostume3dId,
+    ...(bodyRole ? {
+      bodyFromCharacterId: bodyRole.characterId,
+      bodyFromUnit: bodyRole.unit,
+      bodyFromCostume3dId: body?.costume3dId ?? bodyRoleData.defaults.bodyCostume3dId,
+    } : {}),
     headCostume3dId,
     hairCostume3dId: hair?.costume3dId ?? defaults.hairCostume3dId,
     headOptionalCostume3dId,
-    ...(HARUKI_ORIGINAL_ENABLED
-      ? { motionRoleId: selectedMotionRole.value || (props.motionRole ? `${props.motionRole.characterId}:${props.motionRole.unit}` : null) }
-      : {}),
-  }
-}
-
-/**
- * 套用别的角色的展示动作。
- *
- * 引擎每次装配完模型都会播当前角色自己的动作，所以这一步要跟在 load 之后；
- * 各角色的动作轨道用的是同一套骨骼路径，绑定表以当前模型为准，可以直接互换。
- * 动作加载失败只提示，不影响模型显示（继续播自己的动作）。
- */
-async function applyMotionRole(recipe: Awaited<ReturnType<typeof buildRecipe>>, isCurrent: () => boolean) {
-  const engine = engineInstance
-  if (!engine) return
-  motionError.value = ''
-  const role = props.motionRole
-  const restoreDefault = async () => {
-    if (!motionOverridden) return
-    // 模型没变时引擎不会重新装配，只会重新套一次默认动作
-    await engine.loadRenderRecipe({ ...recipe, baseUrl: PJSK_3D_ASSETS_BASE_URL })
-    motionOverridden = false
-  }
-  if (!role || `${role.characterId}:${role.unit}` === recipe.roleId) {
-    await restoreDefault()
-    return
-  }
-  try {
-    const motion = await loadRuntimeRoleMotion(role.characterId, role.unit)
-    if (!isCurrent()) return
-    motionOverridden = true
-    engine.setFaceMotionSet(motion.faceMotion as FaceMotionSet | null, 'face', 'face_loop')
-    const snapshot = await engine.setAnimationSelection({
-      motionUrl: motion.motionUrl,
-      motionKind: 'unity-json',
-      loopUrl: motion.motionUrl,
-      loopKind: 'unity-json',
-    })
-    if (snapshot.error) throw new Error(snapshot.error)
-  } catch (error) {
-    if (!isCurrent()) return
-    console.error('展示动作加载失败:', error)
-    motionError.value = `展示动作加载失败，已换回当前角色的动作：${error instanceof Error ? error.message : String(error)}`
-    await restoreDefault()
+    // 父页面指定了动作来源时以它为准，否则用这里的选择器
+    motionRoleId: props.motionRole
+      ? `${props.motionRole.characterId}:${props.motionRole.unit}`
+      : selectedMotionRole.value || null,
   }
 }
 
@@ -290,21 +229,21 @@ async function loadContextData() {
       .map(role => role.unit)
   )]
   const chara = charactersData.find(c => c.id === props.characterId)
-  if (HARUKI_ORIGINAL_ENABLED) {
-    const seen = new Set<string>()
-    motionOptions.value = characterRolesData.flatMap(role => {
-      const character = charactersData.find(entry => entry.id === role.characterId)
-      const roleId = `${role.characterId}:${role.unit}`
-      if (!character || !role.unit || seen.has(roleId)) return []
-      seen.add(roleId)
-      return [{ roleId, label: `${characterName(character) || role.characterId} · ${unitNames[role.unit] ?? role.unit}` }]
-    })
-  }
+  const seen = new Set<string>()
+  motionOptions.value = characterRolesData.flatMap(role => {
+    const character = charactersData.find(entry => entry.id === role.characterId)
+    const roleId = `${role.characterId}:${role.unit}`
+    if (!character || !role.unit || seen.has(roleId)) return []
+    seen.add(roleId)
+    return [{ roleId, label: `${characterName(character) || role.characterId} · ${unitNames[role.unit] ?? role.unit}` }]
+  })
   unitOptions.value = units.length > 0 ? units : (chara ? [chara.unit] : [])
   if (!unitOptions.value.includes(selectedUnit.value)) {
     selectedUnit.value = unitOptions.value[0] || ''
   }
 }
+
+const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
 
 async function applyRecipe() {
   const activeKernel = kernel
@@ -318,11 +257,9 @@ async function applyRecipe() {
     if (generation !== recipeLoadGeneration || kernel !== activeKernel) return
     await activeKernel.load(recipe)
     if (generation !== recipeLoadGeneration || kernel !== activeKernel) return
-    if (!HARUKI_ORIGINAL_ENABLED) {
-      await applyMotionRole(recipe, () => generation === recipeLoadGeneration && kernel === activeKernel)
-      if (generation !== recipeLoadGeneration || kernel !== activeKernel) return
-    }
     syncPlayState()
+    // 刚加载完的头一两帧是初始姿势，等动作开始再揭开遮罩；没有在播放时不用等
+    for (let i = 0; i < 3 && viewerInView && !document.hidden; i++) await nextFrame()
   } catch (error) {
     if (
       generation !== recipeLoadGeneration
@@ -374,23 +311,53 @@ function handleVisibilityChange() {
   syncPlayState()
 }
 
+// 视角控制：左右拖动转身，上下拖动移动画面，双指捏合 / 滚轮缩放
+function applyZoom(zoom: number) {
+  if (!kernel) return
+  viewZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom))
+  // 能上下移动的范围随缩放变化，引擎会返回收紧后的高度
+  viewHeight = kernel.setViewZoom(viewZoom).heightOffset
+}
+
 function beginViewDrag(event: PointerEvent) {
-  if (!HARUKI_ORIGINAL_ENABLED || !kernel || isBusy.value || event.button !== 0 || !event.isPrimary) return
-  dragPointer = { id: event.pointerId, startX: event.clientX, yaw: viewYaw }
+  if (!kernel || isBusy.value || (event.pointerType === 'mouse' && event.button !== 0) || pointers.size >= 2) return
+  pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
   canvasEl.value?.setPointerCapture(event.pointerId)
 }
 
 function updateViewDrag(event: PointerEvent) {
-  if (dragPointer?.id !== event.pointerId || !kernel?.setViewYawDegrees) return
-  const width = canvasEl.value?.getBoundingClientRect().width ?? 1
-  viewYaw = dragPointer.yaw + (event.clientX - dragPointer.startX) / Math.max(width, 1) * 180
-  kernel.setViewYawDegrees(viewYaw)
+  const previous = pointers.get(event.pointerId)
+  if (!previous || !kernel) return
+  const current = { x: event.clientX, y: event.clientY }
+  pointers.set(event.pointerId, current)
+  const bounds = canvasEl.value?.getBoundingClientRect()
+  const width = Math.max(bounds?.width ?? 1, 1)
+  const height = Math.max(bounds?.height ?? 1, 1)
+  const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1]
+  if (other) {
+    const before = Math.hypot(previous.x - other.x, previous.y - other.y)
+    const after = Math.hypot(current.x - other.x, current.y - other.y)
+    if (before > 0) applyZoom(viewZoom * after / before)
+  } else {
+    // 和游戏一样，画面跟着手指转
+    viewYaw -= (current.x - previous.x) / width * 180
+    kernel.setViewYawDegrees(viewYaw)
+  }
+  // 双指时两根手指各算一半，移动的是中点
+  const metres = (current.y - previous.y) / height * studioFrameHeight(viewZoom) / pointers.size
+  if (metres) viewHeight = kernel.setViewHeightOffset(viewHeight + metres).heightOffset
 }
 
 function endViewDrag(event: PointerEvent) {
-  if (dragPointer?.id !== event.pointerId) return
-  dragPointer = null
+  if (!pointers.delete(event.pointerId)) return
   if (canvasEl.value?.hasPointerCapture(event.pointerId)) canvasEl.value.releasePointerCapture(event.pointerId)
+}
+
+function zoomWithWheel(event: WheelEvent) {
+  if (!kernel || isBusy.value) return
+  // 触控板捏合是 ctrl+wheel，步进小得多；行模式的滚轮换算成像素
+  const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : 1)
+  applyZoom(viewZoom * Math.exp(-pixels * (event.ctrlKey ? 0.01 : 0.0015)))
 }
 
 async function toggleArchiveBackground() {
@@ -419,14 +386,10 @@ async function releaseViewer() {
   intersectionObserver?.disconnect()
   intersectionObserver = null
   const activeKernel = kernel
-  const activeEngine = engineInstance
   kernel = null
-  engineInstance = null
-  motionOverridden = false
-  dragPointer = null
+  pointers.clear()
   backgroundBusy.value = false
   if (activeKernel) await activeKernel.destroy()
-  else activeEngine?.destroy()
 }
 
 // Custom combinations pass a selection; costume detail pages pass fixed parts.
@@ -446,131 +409,20 @@ async function start() {
     await loadContextData()
     if (disposed) return
 
-    if (HARUKI_ORIGINAL_ENABLED) {
-      const { createHaruki3DKernel } = await import('alone-3d-engine')
-      if (disposed) return
-      if (!canvasEl.value || !viewerHost.value) throw new Error('预览画布初始化失败')
-      kernel = createHaruki3DKernel({
-        canvas: canvasEl.value,
-        assetBaseUrl: assetsRoot.href,
-        ktx2TranscoderPath: PJSK_3D_BASIS_PATH,
-        background: archiveBackground.value ? 'archive' : 'transparent',
-      })
-      kernel.setViewYawDegrees?.(viewYaw)
-    } else {
-      const [{ Haruki3DEngine, createHaruki3DKernelRuntime, previewLightDefaults }, { OrbitControls }, THREE] = await Promise.all([
-        import('haruki-3d-engine/internal'),
-        import('three/examples/jsm/controls/OrbitControls.js'),
-        import('three'),
-      ])
-      if (disposed) return
-      if (!canvasEl.value || !viewerHost.value) {
-        throw new Error('预览画布初始化失败')
-      }
-
-      // 公开 kernel 不暴露相机，用 internal 引擎注入 OrbitControls 后再套 kernel 运行时
-      const engine = new Haruki3DEngine({
-        canvas: canvasEl.value,
-        initialLight: { ...previewLightDefaults },
-        autoRender: false,
-        manageResize: false,
-        ktx2TranscoderPath: PJSK_3D_BASIS_PATH,
-        controlsFactory: ({ camera, canvas, target, onChange }) => {
-          const controls = new OrbitControls(camera, canvas)
-          controls.target.copy(target)
-          controls.enableDamping = true
-          controls.dampingFactor = 0.1
-          controls.rotateSpeed = 0.9
-          controls.zoomSpeed = 0.8
-          controls.panSpeed = 0.8
-          controls.minDistance = 0.4
-          controls.maxDistance = 8
-          // 触屏：单指旋转、双指捏合缩放 + 划动平移；鼠标：左键旋转、右键平移
-          controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }
-          controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }
-
-          // 触控板双指划动平移（wheel 事件）：捏合是 ctrl+wheel 走缩放，
-          // 鼠标滚轮（行模式或大步进）也走缩放，其余按平移处理
-          const panByScreenDelta = (dx: number, dy: number) => {
-            const targetDistance = camera.position.distanceTo(controls.target)
-              * Math.tan((camera.fov / 2) * Math.PI / 180)
-            const panX = (2 * dx * targetDistance) / canvas.clientHeight
-            const panY = (2 * dy * targetDistance) / canvas.clientHeight
-            const te = camera.matrix.elements
-            const pan = new THREE.Vector3(
-              -te[0] * panX + te[4] * panY,
-              -te[1] * panX + te[5] * panY,
-              -te[2] * panX + te[6] * panY,
-            )
-            camera.position.add(pan)
-            controls.target.add(pan)
-            onChange(controls.target)
-          }
-          const isTrackpadPanScroll = (event: WheelEvent) => {
-            if (event.ctrlKey) return false
-            if (event.deltaMode !== 0) return false
-            if (Math.abs(event.deltaX) > 0) return true
-            return Math.abs(event.deltaY) < 40
-          }
-          const handleWheel = (event: WheelEvent) => {
-            if (!isTrackpadPanScroll(event)) return
-            event.preventDefault()
-            event.stopPropagation()
-            panByScreenDelta(-event.deltaX, -event.deltaY)
-          }
-          const wheelTarget = canvas.parentElement ?? canvas
-          wheelTarget.addEventListener('wheel', handleWheel, { passive: false, capture: true })
-
-          // 游戏内方向光挂在 CameraRoot 下（动态光源）：转相机时光要一起转。
-          // 引擎不自动处理，这里按相机方位角的变化量旋转默认光向量。
-          const baseAzimuth = Math.atan2(
-            camera.position.x - controls.target.x,
-            camera.position.z - controls.target.z
-          )
-          const baseLight = { x: previewLightDefaults.x, y: previewLightDefaults.y, z: previewLightDefaults.z }
-          let lightSyncQueued = false
-          const syncLightToCamera = () => {
-            lightSyncQueued = false
-            if (!engineInstance) return
-            const azimuth = Math.atan2(
-              camera.position.x - controls.target.x,
-              camera.position.z - controls.target.z
-            )
-            const yaw = azimuth - baseAzimuth
-            const cos = Math.cos(yaw)
-            const sin = Math.sin(yaw)
-            engineInstance.updatePreviewLight({
-              ...previewLightDefaults,
-              x: baseLight.x * cos + baseLight.z * sin,
-              y: baseLight.y,
-              z: -baseLight.x * sin + baseLight.z * cos,
-            })
-          }
-
-          controls.addEventListener('change', () => {
-            onChange(controls.target)
-            if (!lightSyncQueued) {
-              lightSyncQueued = true
-              requestAnimationFrame(syncLightToCamera)
-            }
-          })
-          return {
-            target: controls.target,
-            minPolarAngle: controls.minPolarAngle,
-            maxPolarAngle: controls.maxPolarAngle,
-            update: () => controls.update(),
-            dispose: () => {
-              wheelTarget.removeEventListener('wheel', handleWheel, true)
-              controls.dispose()
-            },
-          }
-        },
-      })
-      engineInstance = engine
-      // 不显示地面投影阴影
-      engine.setProjectedShadowSettings({ opacity: 0, crossOpacity: 0 })
-      kernel = createHaruki3DKernelRuntime(engine, PJSK_3D_ASSETS_BASE_URL)
-    }
+    const [{ createHaruki3DKernel, studioViewFrameHeight }, content] = await Promise.all([
+      import('alone-3d-engine'),
+      loadCostumeContent(),
+    ])
+    if (disposed) return
+    if (!canvasEl.value || !viewerHost.value) throw new Error('预览画布初始化失败')
+    studioFrameHeight = studioViewFrameHeight
+    kernel = createHaruki3DKernel({
+      canvas: canvasEl.value,
+      content,
+      background: archiveBackground.value ? 'archive' : 'transparent',
+    })
+    kernel.setViewYawDegrees(viewYaw)
+    applyZoom(viewZoom)
 
     const host = viewerHost.value!
     const resize = () => {
@@ -637,7 +489,8 @@ watch(
 )
 
 onMounted(() => {
-  // 提前和 3d-export 建立连接，点开预览时省一次握手
+  // 提前和资源域名建立连接，点开预览时省一次握手
+  const assetsOrigin = new URL(COSTUME_3D_BASE_URL, window.location.href).origin
   if (!preconnectAdded && assetsOrigin !== window.location.origin) {
     preconnectAdded = true
     const link = document.createElement('link')
@@ -663,7 +516,7 @@ onBeforeUnmount(() => {
 
     <!-- 未开始：按需加载入口 -->
     <div v-if="!started" class="bg-base-200 rounded-xl p-6 flex flex-col items-center gap-3">
-      <p class="text-sm text-base-content/60">{{ HARUKI_ORIGINAL_ENABLED ? '按需加载该衣装的 3D 模型' : '在线预览该衣装的 3D 模型（首次加载约 5~10 MB）' }}</p>
+      <p class="text-sm text-base-content/60">在线预览该衣装的 3D 模型</p>
       <button class="btn btn-primary btn-sm" @click="start">
         <Box class="w-4 h-4" /> 加载 3D 预览
       </button>
@@ -697,21 +550,18 @@ onBeforeUnmount(() => {
           <Maximize2 v-else class="w-3.5 h-3.5" />
           {{ isFullscreen ? '退出全屏' : '全屏' }}
         </button>
-        <template v-if="HARUKI_ORIGINAL_ENABLED">
-          <button class="btn btn-xs btn-outline" :aria-pressed="archiveBackground" :disabled="isBusy || backgroundBusy" @click="toggleArchiveBackground">
-            {{ backgroundBusy ? '正在加载背景…' : archiveBackground ? '隐藏原版背景' : '显示原版背景' }}
-          </button>
-          <label v-if="motionOptions.length" class="flex items-center gap-2 text-xs">
-            展示动作
-            <select v-model="selectedMotionRole" aria-label="展示动作来源" class="select select-bordered select-xs w-48" :disabled="isBusy">
-              <option value="">当前角色</option>
-              <option v-for="motion in motionOptions" :key="motion.roleId" :value="motion.roleId">{{ motion.label }}</option>
-            </select>
-          </label>
-        </template>
+        <button class="btn btn-xs btn-outline" :aria-pressed="archiveBackground" :disabled="isBusy || backgroundBusy" @click="toggleArchiveBackground">
+          {{ backgroundBusy ? '正在加载背景…' : archiveBackground ? '隐藏原版背景' : '显示原版背景' }}
+        </button>
+        <label v-if="props.motionRole === undefined && motionOptions.length" class="flex items-center gap-2 text-xs">
+          展示动作
+          <select v-model="selectedMotionRole" aria-label="展示动作来源" class="select select-bordered select-xs w-48" :disabled="isBusy">
+            <option value="">当前角色</option>
+            <option v-for="motion in motionOptions" :key="motion.roleId" :value="motion.roleId">{{ motion.label }}</option>
+          </select>
+        </label>
       </div>
       <p v-if="backgroundError" role="status" class="text-xs text-error mb-3">{{ backgroundError }}</p>
-      <p v-if="motionError" role="status" class="text-xs text-warning mb-3">{{ motionError }}</p>
 
       <!-- 画布。CSS 全屏时 Teleport 到 body：详情页卡片的入场动画会在祖先留下
            transform，fixed 定位会被它劫持导致盖不住页面 header（Safari 尤其明显） -->
@@ -729,6 +579,7 @@ onBeforeUnmount(() => {
             @pointerup="endViewDrag"
             @pointercancel="endViewDrag"
             @lostpointercapture="endViewDrag"
+            @wheel.prevent="zoomWithWheel"
           ></canvas>
 
           <!-- 进入全屏（transform-gpu 强制独立合成层，避免 Safari 把它画到 WebGL canvas 下面；
@@ -779,7 +630,7 @@ onBeforeUnmount(() => {
       </Teleport>
 
       <p class="text-xs text-base-content/50 mt-2">
-        {{ HARUKI_ORIGINAL_ENABLED ? '左右拖动旋转视角' : '拖动旋转 · 滚轮 / 捏合缩放 · 双指划动 / 右键平移' }}
+        左右拖动旋转 · 上下拖动移动画面 · 滚轮 / 捏合缩放
       </p>
     </template>
   </div>

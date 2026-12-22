@@ -60,6 +60,22 @@ export declare function convertUnityPositionToThree(value: THREE.Vector3): THREE
 export declare function convertUnityDirectionToThree(value: THREE.Vector3): THREE.Vector3;
 export declare function convertUnityQuaternionToThree(value: THREE.Quaternion): THREE.Quaternion;
 export declare function convertUnityAxisToThree(axis: UnityAxisName): THREE.Vector3;
+export type UnityTransformChain = {
+    version: number;
+    nodes: THREE.Object3D[];
+    split: number;
+    splitVersion: number;
+    positions: THREE.Vector3[];
+    quaternions: THREE.Quaternion[];
+    scales: THREE.Vector3[];
+    inverseScaleInputs: Float64Array;
+    inverseScales: Float64Array;
+};
+export declare function unityTransformChain(node: THREE.Object3D): UnityTransformChain;
+export declare function registerUnityMutableNodes(roots: Iterable<THREE.Object3D>): void;
+export declare function openUnityTransformPass(): void;
+export declare function closeUnityTransformPass(): void;
+export declare function passUnityWorldMatrix(node: THREE.Object3D): Float64Array | null;
 /** Native rotation composition includes ancestor scale signs, without matrix decomposition. */
 export declare function getUnityWorldQuaternion(node: THREE.Object3D | null, target: THREE.Quaternion): THREE.Quaternion;
 /** Unity Transform.position evaluates the local TRS chain in float32. */

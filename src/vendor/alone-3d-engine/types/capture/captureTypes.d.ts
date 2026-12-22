@@ -1,4 +1,4 @@
-import type { HarukiEngineSnapshots, PjskCameraPreset, PjskCameraProfile } from "../engine/Haruki3DEngine";
+import type { HarukiEngineSnapshots, PjskCameraPresetName, PjskCameraProfile } from "../engine/Haruki3DEngine";
 import type { SpringRuntimeMode } from "../config/viewerConfig";
 import type { CustomPartSelection } from "../parts/runtimePartComposer";
 import type { RuntimeCombinedCharacterAsset } from "../runtime/runtimeTypes";
@@ -10,7 +10,7 @@ export type HarukiPrepareCaptureFrameRequest = {
     warmupMode?: "animation" | "runtime";
     springRuntimeMode?: SpringRuntimeMode;
     background?: "transparent" | "archive";
-    cameraPreset?: PjskCameraPreset;
+    cameraPreset?: PjskCameraPresetName;
     cameraProfile?: PjskCameraProfile;
     characterYawMode?: "0" | "45" | "-45" | "90" | "-90" | "180" | "face-camera";
     traceUtjBones?: string[];
@@ -28,6 +28,7 @@ export type HarukiCaptureRolePartsRequest = HarukiPrepareCaptureFrameRequest & {
     hairCostume3dId: number;
     headOptionalCostume3dId?: number | null;
     motionRoleId?: string | null;
+    motionType?: "costume" | "result" | "preview" | null;
     imageId?: string;
     includeDebugSnapshots?: boolean;
 };

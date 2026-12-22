@@ -1,6 +1,7 @@
 export declare function prepareUnityGlesStage(source: string): string;
 export type UnityVertexStageOptions = {
     skinning: boolean;
+    texCoords?: readonly number[];
     morphTargets: {
         count: number;
         stride: number;

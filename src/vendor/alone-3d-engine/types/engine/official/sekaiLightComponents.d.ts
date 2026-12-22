@@ -63,7 +63,8 @@ export declare class SekaiCharacterAmbientLight {
     outlineColor: UnityColor;
     outlineBlending: number;
     formationId: number;
-    update(globals: UnityShaderGlobals): void;
+    update(globals?: UnityShaderGlobals): void;
+    static publish(globals: UnityShaderGlobals): void;
 }
 export declare class SekaiCharacterRimLight {
     static readonly lightArray: Vec4[];
@@ -86,7 +87,8 @@ export declare class SekaiCharacterRimLight {
     mainCameraLocalToWorld: readonly number[] | null;
     setup(formationId: number, mainCameraLocalToWorld: readonly number[] | null, range: number): void;
     private getRimLightDirection;
-    update(globals: UnityShaderGlobals): void;
+    update(globals?: UnityShaderGlobals): void;
+    static publish(globals: UnityShaderGlobals): void;
 }
 export declare class SekaiGlobalSpotLight {
     readonly transform: UnityLightTransform;

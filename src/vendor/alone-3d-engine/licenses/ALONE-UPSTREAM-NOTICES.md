@@ -1,12 +1,28 @@
 # Third-party notices
 
+## Noto Sans CJK SC
+
+The desktop player bundles the Simplified Chinese Regular and Bold faces from
+[Noto Sans CJK](https://github.com/notofonts/noto-cjk), version 2.004, under the
+SIL Open Font License 1.1. Copyright 2014–2021 Adobe. The font faces and license
+are in `unity/Haruki3DMV/DesktopAssets/`. The license ships alongside the fonts
+in `HarukiMV_Data/StreamingAssets/`.
+
 ## PL_MPEG
 
-The Mana MPEG-1 decoder uses bitstream parsing and VLC tables adapted from
+The Mana MPEG-1 decoder (part of the CRIWARE package dev.seiun.criware, github.com/storyxy3/CRIWARE) uses bitstream parsing and VLC tables adapted from
 Dominic Szablewski's [PL_MPEG](https://github.com/phoboslab/pl_mpeg), under the
 MIT license. The CRI-specific numerical decoding path follows the original
 game library. The copyright and full license are retained in
-[CriManaMpeg1.LICENSE.txt](unity/Haruki3DMV/Assets/Haruki/MV/Runtime/Streaming/CriWare/CriManaMpeg1.LICENSE.txt).
+Runtime/PJSK-Port/CriManaMpeg1.LICENSE.txt of that package.
+
+## python-fsb5 (Vorbis setup headers)
+
+src/original/vorbisSetups.json vendors, unchanged (base64), the 161 Vorbis setup
+header packets of [python-fsb5](https://github.com/HearthSim/python-fsb5)
+1.0 (revision 5acfaed9b44167eeebbd5f0414745cc23a2104a7, fsb5/vorbis_headers.py),
+used to rebuild Ogg Vorbis headers when remuxing FSB5 audio. MIT license; the
+copyright and full license are retained in src/original/vorbisSetups.LICENSE.
 
 ## AMD FidelityFX Super Resolution 1
 

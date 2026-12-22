@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type UnityClipData } from "../original/unityAnimationClip";
+import { type UnityClipData, type UnityClipBinding } from "../original/unityAnimationClip";
 export declare const enum PlayableAnimatorLoopType {
     FollowAnimationClip = 0,
     Loop = 1,
@@ -15,11 +15,20 @@ declare const enum PlayState {
 }
 export declare class AnimationClipPlayable {
     readonly clip: UnityClipData;
+    readonly loop: boolean;
+    readonly removeStart: "rotation" | "transform" | null;
     time: number;
     speed: number;
     playState: PlayState;
     readonly length: number;
-    constructor(clip: UnityClipData);
+    readonly inverseRootStart: THREE.Quaternion | null;
+    private rootTranslation;
+    private rootRotation;
+    get positionOffset(): THREE.Vector3 | null;
+    get rotationOffset(): THREE.Quaternion | null;
+    readonly rootStartPosition: THREE.Vector3 | null;
+    constructor(clip: UnityClipData, loop?: boolean, removeStart?: "rotation" | "transform" | null);
+    setRootOffset(position: unknown, euler: unknown): void;
     getTime(): number;
     setTime(time: number): void;
     timeSet: boolean;
@@ -51,13 +60,19 @@ export declare class AnimationLayerMixerPlayable {
     getInputWeight(index: number): number;
     setInputWeight(index: number, weight: number): void;
 }
-declare const enum PropertyKind {
+export declare const enum PropertyKind {
     Position = 0,
     Rotation = 1,
     Scale = 2,
-    BlendShape = 3
+    BlendShape = 3,
+    Scalar = 4
 }
-type BoundProperty = {
+export type AnimatorScalarProperty = {
+    read: () => number;
+    write: (value: number) => void;
+    retainWhenUnanimated?: boolean;
+};
+export type BoundProperty = {
     kind: PropertyKind;
     node: THREE.Object3D;
     morphs: {
@@ -67,36 +82,55 @@ type BoundProperty = {
     defaults: Float64Array;
     offset: number;
     size: number;
+    scalar?: AnimatorScalarProperty;
 };
+export declare function propertyKey(path: number, typeID: number, attribute: number, script?: string): string;
 export declare class UnityAnimatorTarget {
     readonly root: THREE.Object3D;
     private readonly renderedMeshes;
+    private readonly scalarProperty?;
+    private readonly retainUnkeyedTransforms;
     private readonly nodeByPathCrc;
     private readonly properties;
     private readonly ordered;
     private bufferSize;
-    constructor(root: THREE.Object3D, renderedMeshes: (node: THREE.Object3D) => THREE.Mesh[]);
+    constructor(root: THREE.Object3D, renderedMeshes: (node: THREE.Object3D) => THREE.Mesh[], scalarProperty?: ((binding: UnityClipBinding, node: THREE.Object3D | null) => AnimatorScalarProperty | null) | undefined, retainUnkeyedTransforms?: boolean);
     bindClip(clip: UnityClipData): void;
     get size(): number;
-    propertyFor(path: number, typeID: number, attribute: number): BoundProperty | null;
+    propertyFor(path: number, typeID: number, attribute: number, script?: string): BoundProperty | null;
+    propertyKeys(): [string, BoundProperty][];
     writeDefaults(out: Float64Array): void;
     defaultOf(p: BoundProperty, out: Float64Array, at: number): void;
-    apply(values: Float64Array): void;
+    apply(values: Float64Array, animated?: Uint8Array): void;
     get boundProperties(): readonly BoundProperty[];
 }
+export interface AnimatorEvaluationTarget {
+    readonly root: unknown;
+    readonly size: number;
+    readonly boundProperties: readonly BoundProperty[];
+    writeDefaults(out: Float64Array): void;
+    propertyFor(path: number, typeID: number, attribute: number, script?: string): BoundProperty | null;
+}
 export declare class UnityAnimatorEvaluator {
-    readonly target: UnityAnimatorTarget;
+    readonly target: AnimatorEvaluationTarget;
     private readonly plans;
     private readonly samples;
     private result;
     private layerValue;
     private layerMask;
     private animatedMark;
+    private resultMask;
+    private masked;
     private readonly quaternion;
-    constructor(target: UnityAnimatorTarget);
+    private readonly offsetRotation;
+    private readonly offsetPosition;
+    constructor(target: AnimatorEvaluationTarget);
+    get values(): Float64Array<ArrayBuffer>;
+    get animated(): Uint8Array<ArrayBuffer>;
     private plan;
     private sample;
     evaluate(layers: readonly AnimationLayerMixerPlayable[]): void;
+    compute(layers: readonly AnimationLayerMixerPlayable[]): void;
 }
 export declare class PlayableGraph {
     readonly outputs: AnimationLayerMixerPlayable[];
@@ -105,7 +139,7 @@ export declare class PlayableGraph {
     playing: boolean;
     createOutput(source: AnimationLayerMixerPlayable): void;
     bind(target: UnityAnimatorTarget): void;
-    get target(): UnityAnimatorTarget | null;
+    get target(): AnimatorEvaluationTarget | null;
     private connectedClips;
     update(deltaTime: number): void;
 }

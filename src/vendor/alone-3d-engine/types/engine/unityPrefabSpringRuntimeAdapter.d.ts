@@ -1,11 +1,33 @@
 import * as THREE from "three";
 import type { UtjSpringBoneDebugOptions, UtjSpringBoneRuntimeSnapshot, UtjSpringBoneTraceSnapshot } from "./springRuntimeTypes";
-export type SpringTimelineControl = {
+type SpringTimelineForces = {
     stiffnessForce?: number | null;
     dragForce?: number | null;
     windInfluence?: number | null;
+};
+export type SpringTimelineWind = {
+    weight: number;
+    rootBoneInfluence: number;
+    strength: number;
+    period: number;
+    spinPeriod: number;
+    periodRandomness: number;
+    amplitude: number;
+    peakDistance: number;
+    additionalWindStrength: number;
+    additionalWindAngle: number;
+};
+export type SpringTimelineControl = SpringTimelineForces & {
+    managerEnabled?: Record<number, boolean>;
     slowMotionScale?: number | null;
+    hipSlowMotionScale?: number | null;
     paused?: boolean | null;
+    active?: boolean | null;
+    parts?: Record<"hip" | "neck", SpringTimelineForces> | null;
+    wind?: {
+        origin: THREE.Object3D;
+        params: SpringTimelineWind;
+    } | null;
 };
 export declare class UnityPrefabSpringRuntime {
     private readonly bones;
@@ -15,6 +37,8 @@ export declare class UnityPrefabSpringRuntime {
     private readonly setupDiagnostics;
     private readonly externalForce;
     private readonly parentRotation;
+    private readonly boneRotation;
+    private readonly radiusVector;
     private readonly headPosition;
     private readonly localRotation;
     private readonly colliderLocalToWorld;
@@ -30,20 +54,76 @@ export declare class UnityPrefabSpringRuntime {
     private readonly providerUp;
     private readonly mainWindDirection;
     private readonly localBonePosition;
+    private readonly windBonePosition;
     private readonly additionalDirection;
     private traceFilters;
     private traceMaxEvents;
     private traceSequence;
     private updateManagerPathId;
+    private timelineWind;
+    private lengthScale;
+    private characterMeshesVisible;
     private readonly traceEvents;
+    private readonly automaticOrder;
     private constructor();
-    static fromPjskRuntimeExtension(extension: unknown, root: THREE.Object3D): UnityPrefabSpringRuntime | null;
+    static fromPjskRuntimeExtension(extension: unknown, root: THREE.Object3D, mv?: boolean): UnityPrefabSpringRuntime | null;
     getControlledTrackNodeNames(): Set<string>;
     setTraceBoneFilters(filters: readonly string[], maxEvents?: number): void;
     getTraceSnapshot(): UtjSpringBoneTraceSnapshot;
+    getMvSpringState(root: THREE.Object3D): {
+        name: string | null | undefined;
+        path: string | null | undefined;
+        enabled: boolean;
+        rate: number;
+        slow: number;
+        paused: boolean;
+        wind: SpringTimelineWind | null;
+        windPhase: {
+            noise1: number;
+            noise2: number;
+            noise3: number;
+            wave: number;
+            spin: number;
+        };
+        bones: {
+            name: string;
+            path: string;
+            source: string | null;
+            enabled: boolean;
+            animated: boolean;
+            length: number;
+            stiffness: number;
+            drag: number;
+            wind: number;
+            axis: THREE.Vector3Tuple;
+            springForce: THREE.Vector3Tuple;
+            localPosition: THREE.Vector3Tuple;
+            position: THREE.Vector3Tuple;
+            tip: THREE.Vector3Tuple;
+            previous: THREE.Vector3Tuple;
+            head: THREE.Vector3Tuple;
+            rotation: THREE.QuaternionTuple;
+            rest: THREE.QuaternionTuple;
+            limitLengths: number[];
+            limitTargets: string[];
+            colliders: string[];
+            pivot: string | null;
+        }[];
+    }[];
+    managerAt(node: THREE.Object3D): {
+        index: number;
+        enabled: boolean;
+    } | null;
     setTimelineControl(control: SpringTimelineControl): void;
+    setLengthScale(scale: number): void;
+    private overrideTimelineForces;
     clearTimelineControl(): void;
-    update(deltaTime: number): void;
+    update(deltaTime: number, paused?: boolean, characterMeshesVisible?: boolean): void;
+    private updatePass;
+    private stepManager;
+    private getDynamicRatio;
+    private stepTimelineWind;
+    private computeTimelineWind;
     private collectWindVolumeOneSelfProviders;
     private updateWindVolumeOneSelfLateUpdate;
     private computeExternalForce;
@@ -51,6 +131,9 @@ export declare class UnityPrefabSpringRuntime {
     private computeWindVolume;
     private computeWindVolumeOneSelfForce;
     settleCurrentPose(frameCount?: number, deltaTime?: number): void;
+    advanceTimelineWindPhases(deltaTime: number): void;
+    cancelWarmStarts(): void;
+    resetTimelineWind(): void;
     resetPose(): void;
     resetStateToCurrentPose(): void;
     getSnapshot(enabled?: boolean, debugOptions?: UtjSpringBoneDebugOptions): UtjSpringBoneRuntimeSnapshot;
@@ -63,7 +146,11 @@ export declare class UnityPrefabSpringRuntime {
     private createTraceEvent;
     private pushTraceEvent;
     private buildWorldColliders;
+    private readonly orderedColliderLists;
     private preUpdateColliders;
+    private readonly colliderRecords;
+    private colliderRecord;
     private createWorldCollider;
 }
 export declare function computeUtjAverageChildTailPosition(headPosition: THREE.Vector3, averageChildPosition: THREE.Vector3, averageDistance: number): THREE.Vector3;
+export {};

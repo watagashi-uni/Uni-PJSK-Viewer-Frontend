@@ -15,8 +15,9 @@ const pendingReloadAcks = new Map();
 // no active worker and must not reload the page.
 const updateStateCache = 'pwa-update-state-v1';
 const replacingMarker = '/__pwa_replacing_previous_worker__';
-// Left behind by the removed one-time lifecycle migration.
-const obsoleteCaches = ['pwa-lifecycle-migration-v1'];
+// Left behind by the removed one-time lifecycle migration, and by the costume
+// 3D preview when it still used exported models.
+const obsoleteCaches = ['pwa-lifecycle-migration-v1', 'pjsk-3d-catalog', 'pjsk-3d-assets'];
 
 self.addEventListener('install', function (e) {
     if (!self.registration.active) {

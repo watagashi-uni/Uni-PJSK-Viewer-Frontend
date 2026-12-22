@@ -3,8 +3,10 @@ import type { HarukiCaptureRolePartsRequest, HarukiCaptureRolePartsResult, Haruk
 export declare class HarukiCaptureAdapter {
     private readonly engine;
     private queue;
+    private readonly contents;
     constructor(engine: Haruki3DEngine);
     captureRoleParts(request: HarukiCaptureRolePartsRequest): Promise<HarukiCaptureRolePartsResult>;
     private captureRolePartsInternal;
+    private contentOf;
     prepareCaptureFrame(request?: HarukiPrepareCaptureFrameRequest): Promise<void>;
 }

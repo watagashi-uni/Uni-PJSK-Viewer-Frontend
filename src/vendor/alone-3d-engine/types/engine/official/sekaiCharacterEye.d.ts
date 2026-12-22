@@ -1,5 +1,6 @@
 import type { OfficialMaterialState } from "./officialMaterialState";
 import type { UnityColor } from "./sekaiLightComponents";
+import type { AnimatorScalarProperty } from "../unityPlayableAnimator";
 export type SekaiEyeTiling = {
     tileX: number;
     tileY: number;
@@ -36,6 +37,8 @@ export declare class SekaiCharacterEye {
     private readonly emissionColor;
     private readonly baseTiling;
     private readonly highlightTiling;
+    private readonly timelineProperties;
+    private timelineInfluence;
     private leftEyeCloseBlendShapeValue;
     private rightEyeCloseBlendShapeValue;
     private baseMaterial;
@@ -46,6 +49,8 @@ export declare class SekaiCharacterEye {
     private readonly characterEyeActions;
     updateError: string | null;
     constructor(serialized: SekaiCharacterEyeSerialized);
+    animatedProperty(attribute: number): AnimatorScalarProperty | null;
+    setTimelineInfluence(enabled: boolean): void;
     setup(renderer: SekaiEyeRenderer, characterId: number, setup3DType: "MusicVideo" | "Gacha" | "None" | "Other"): void;
     private getMaterials;
     update(): void;
