@@ -5,7 +5,7 @@ import {
   megabytes, MV3D_CAMERAS, MV3D_PLAYER_URL, MV3D_RESOLUTIONS, rememberMv3d, useMv3dSettings,
   type Mv3dCamera, type Mv3dHeight, type Mv3dMessage, type Mv3dQuality,
 } from '@/composables/useMv3d'
-import { useMv3dSteering, type Mv3dSteer } from '@/composables/useMv3dSteering'
+import { STICK_REACH_PX, useMv3dSteering, type Mv3dSteer } from '@/composables/useMv3dSteering'
 import { useMv3dTerms } from '@/composables/useMv3dTerms'
 import { SUBTITLE_EXTRAS, SUBTITLE_SIZES, useMvSettings } from '@/composables/useMvSettings'
 import { useRoleName } from '@/composables/useRoleName'
@@ -254,10 +254,20 @@ function toggleAnother() {
   settings.another = !settings.another
   if (settings.another) trackEvent('mv-3d-another')
 }
+const steered = computed(() => (phase.value === 'ready' && (camera.value === 'free' || camera.value === 'front') ? camera.value : null))
+const aimHint = computed(() => {
+  if (camera.value === 'front') return touch ? '在画面上上下拖动，前进、后退' : '在画面上上下拖动，或按 W、S，前进、后退'
+  return touch ? '左半边拖动是移动，右半边拖动转镜头；双指平移、捏合前后' : '拖动转镜头，右键拖动平移，滚轮前后；WASD 移动，Q、E 升降，Shift 加速'
+})
 const steering = useMv3dSteering({
-  active: () => phase.value === 'ready' && camera.value === 'free',
+  mode: () => steered.value,
   turned: () => turned.value,
+  picture: () => frame.value,
   send: (steer) => send({ type: 'steer', ...steer }),
+})
+const stickStyle = computed(() => {
+  const stick = steering.stick.value
+  return stick && { left: `${stick.at[0]}px`, top: `${stick.at[1]}px`, '--reach': `${STICK_REACH_PX}px`, '--x': stick.knob[0], '--y': stick.knob[1] }
 })
 
 // ----- how it is drawn -----
@@ -517,13 +527,13 @@ onBeforeUnmount(() => {
     <div ref="body" class="mv3-body" :style="{ '--bar-height': `${barHeight}px` }">
       <div
         class="mv3-stage"
-        :class="{ 'mv3-stage--free': camera === 'free' }"
+        :class="{ 'mv3-stage--free': steered }"
         @pointerdown="onStagePointerdown"
         @pointermove="steering.onPointermove"
         @pointerup="steering.onPointerup"
         @pointercancel="steering.onPointerup"
         @wheel="steering.onWheel"
-        @contextmenu="camera === 'free' && $event.preventDefault()"
+        @contextmenu="steered && $event.preventDefault()"
         @click="onStageClick"
         @dblclick="onStageDoubleClick"
       >
@@ -573,6 +583,10 @@ onBeforeUnmount(() => {
 
           <p v-if="switching" class="mv3-badge" role="status">{{ progress }}</p>
           <p v-if="settings.fps && phase === 'ready'" class="mv3-badge mv3-fps">{{ resolutionLabel }} · {{ fps ?? '--' }} FPS</p>
+
+          <Transition name="mv3-stick">
+            <div v-if="stickStyle" class="mv3-stick" :class="{ 'mv3-stick--rail': camera === 'front' }" :style="stickStyle" aria-hidden="true"><i></i></div>
+          </Transition>
 
           <Transition name="mv3-fade">
             <button v-if="phase === 'ready' && !playing && (!full || chromeShown)" class="mv3-bigplay" aria-label="播放" @click.stop="togglePlay">
@@ -702,9 +716,9 @@ onBeforeUnmount(() => {
             <img :src="characterIconUrl(performerOf(role).characterId)" alt="" />
           </button>
         </div>
-        <div v-else-if="camera === 'free'" class="mv3-aim">
-          <button class="mv3-option" title="回到原镜头现在的位置" @click="send({ type: 'steer', reset: true })"><LocateFixed class="h-4 w-4" /> 复位</button>
-          <p class="mv3-hint">{{ touch ? '单指转镜头，双指平移，捏合前后移动' : '拖动转镜头，右键拖动平移，滚轮前后；WASD 移动，Q、E 升降，Shift 加速' }}</p>
+        <div v-else-if="camera === 'free' || camera === 'front'" class="mv3-aim">
+          <button class="mv3-option" :title="camera === 'free' ? '回到原镜头现在的位置' : '回到原来的远近'" @click="send({ type: 'steer', reset: true })"><LocateFixed class="h-4 w-4" /> 复位</button>
+          <p class="mv3-hint">{{ aimHint }}</p>
         </div>
         <!-- Every option says what it does; what is rarely wanted sits apart, away from the rest. -->
         <div class="mv3-options">
@@ -789,7 +803,7 @@ onBeforeUnmount(() => {
   background: #000;
 }
 
-/* A finger on the picture turns the camera instead of scrolling the page. */
+/* A finger on the picture moves the camera instead of scrolling the page. */
 .mv3-stage--free {
   cursor: grab;
   touch-action: none;
@@ -798,6 +812,41 @@ onBeforeUnmount(() => {
 
 .mv3-stage--free:active {
   cursor: grabbing;
+}
+
+/* Comes up under the finger and goes with it. */
+.mv3-stick {
+  position: absolute;
+  display: grid;
+  width: calc(var(--reach) * 2 + 2rem);
+  height: calc(var(--reach) * 2 + 2rem);
+  border: 1px solid rgb(255 255 255 / 0.4);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.28);
+  place-items: center;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.mv3-stick--rail {
+  width: 3.25rem;
+}
+
+.mv3-stick i {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.75);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+  transform: translate(calc(var(--x) * var(--reach)), calc(var(--y) * var(--reach)));
+}
+
+.mv3-stick-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.mv3-stick-leave-to {
+  opacity: 0;
 }
 
 /* Clicks stay with the page, so its shortcuts keep working. */

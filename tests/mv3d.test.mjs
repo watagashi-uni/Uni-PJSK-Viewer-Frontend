@@ -10,7 +10,7 @@ function load(name) {
   new Function('exports', 'require', compiled)(exports, () => ({}))
   return exports
 }
-const { dragOnPicture, pinchSteps, wheelSteps, heldMotion } = load('mv3dSteering')
+const { combined, dragOnPicture, onPicture, pinchSteps, stickAt, wheelSteps, heldMotion } = load('mv3dSteering')
 const { soloSinger } = load('mv3dCast')
 
 test('a drag follows the picture when the phone shows it on its side', () => {
@@ -24,6 +24,26 @@ test('apart is forward, together is back, and one finger is neither', () => {
   assert.ok(pinchSteps([[0, 0], [100, 0]], [[0, 0], [110, 0]]) > 0)
   assert.ok(pinchSteps([[0, 0], [100, 0]], [[0, 0], [90, 0]]) < 0)
   assert.equal(pinchSteps([[0, 0]], [[5, 5]]), 0)
+})
+
+test('a point is found on the picture, also when it lies on its side', () => {
+  const box = { left: 10, right: 210, top: 100, width: 200, height: 400 }
+  assert.deepEqual(onPicture(30, 150, box, false), { at: [20, 50], width: 200 })
+  // The upper left corner of a picture turned clockwise is at the upper right.
+  assert.deepEqual(onPicture(210, 100, box, true), { at: [0, 0], width: 400 })
+  assert.deepEqual(onPicture(110, 500, box, true), { at: [400, 100], width: 400 })
+})
+
+test('the knob stays in its circle, rests in the middle and turns with the picture', () => {
+  assert.deepEqual(stickAt(2, 2, 32, false), [0, 0])
+  assert.deepEqual(stickAt(16, 0, 32, false), [0.5, 0])
+  assert.deepEqual(stickAt(0, -320, 32, false), [0, -1])
+  assert.deepEqual(stickAt(0, 32, 32, true).map((n) => n + 0), [1, 0])
+})
+
+test('keys and pad add up, but not to more than full speed', () => {
+  const keys = heldMotion(new Set(['KeyW']))
+  assert.deepEqual(combined(keys, { move: [0.5, 0.5], lift: -1 }), { move: [0.5, 1], lift: -1, fast: false })
 })
 
 test('the wheel goes forward when rolled up, by lines as by pixels, and never leaps', () => {
