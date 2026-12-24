@@ -92,7 +92,7 @@ export interface Mv3dSettings { height: Mv3dHeight; uncapped: boolean; fps: bool
 const SETTINGS_KEY = 'mv3dSettings'
 
 function readSettings(): Mv3dSettings {
-  const value: Mv3dSettings = { height: touch ? 720 : 1080, uncapped: !touch, fps: false, lyrics: false }
+  const value: Mv3dSettings = { height: touch ? 720 : 1080, uncapped: true, fps: false, lyrics: false }
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<Mv3dSettings> | null
     if (MV3D_RESOLUTIONS.some((item) => item.value === saved?.height)) value.height = saved!.height!

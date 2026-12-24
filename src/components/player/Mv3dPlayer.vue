@@ -65,6 +65,7 @@ type HostMessage =
   | { type: 'sync'; time: number; playing: boolean; sentAt: number }
   | { type: 'view'; camera: Mv3dCamera; inset: boolean }
   | { type: 'render'; height: Mv3dHeight; stats: boolean; uncapped: boolean }
+  | { type: 'tick'; at: number }
 
 const origin = new URL(MV3D_PLAYER_URL, location.href).origin
 
@@ -215,6 +216,19 @@ watch([() => settings.height, () => settings.fps, () => settings.uncapped], () =
   fps.value = null
   sendRender()
 })
+
+/** Safari halves the frame rate of a frame nobody has touched, and touches stay with the page: so the page, which runs at full rate, tells it when to draw. */
+const halved = 'GestureEvent' in window
+let tickFrame = 0
+function tick(time: number) {
+  send({ type: 'tick', at: performance.timeOrigin + time })
+  tickFrame = requestAnimationFrame(tick)
+}
+watch([phase, playing], () => {
+  cancelAnimationFrame(tickFrame)
+  if (halved && phase.value === 'ready' && playing.value) tickFrame = requestAnimationFrame(tick)
+})
+onBeforeUnmount(() => cancelAnimationFrame(tickFrame))
 function setHeight(height: Mv3dHeight) {
   if (settings.height === height) return
   settings.height = height
