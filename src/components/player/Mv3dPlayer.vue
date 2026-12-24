@@ -116,6 +116,13 @@ function load(next: Mv3dQuality) {
   sent = staging.value
 }
 
+/** How opening it, or trying again, turned out; what is loaded after that is a change of settings. */
+let loadCounted = false
+function countLoad(status: 'done' | 'failed') {
+  if (!loadCounted) trackEvent('mv-3d-load', { status, quality: quality.value })
+  loadCounted = true
+}
+
 function onMessage(event: MessageEvent<Mv3dMessage>) {
   const message = event.data
   if (event.source !== iframe.value?.contentWindow || event.origin !== origin || message?.from !== '3dmv') return
@@ -136,6 +143,7 @@ function onMessage(event: MessageEvent<Mv3dMessage>) {
       progress.value = '正在载入场景…'
     }
   } else if (message.type === 'loaded') {
+    countLoad('done')
     phase.value = 'ready'
     switching.value = false
     quality.value = message.quality
@@ -147,6 +155,7 @@ function onMessage(event: MessageEvent<Mv3dMessage>) {
   } else if (message.type === 'stats') {
     fps.value = Math.round(message.fps)
   } else if (message.type === 'error' && (message.id !== null || phase.value === 'loading')) {
+    countLoad('failed')
     phase.value = 'error'
     switching.value = false
   }
@@ -175,6 +184,7 @@ watch([staging, switching, phase], () => {
 
 const frameKey = ref(0)
 function retry() {
+  loadCounted = false
   phase.value = 'loading'
   quality.value = 'light'
   frameKey.value++
@@ -416,7 +426,6 @@ onMounted(() => {
     measureLift()
   })
   for (const box of [body.value, frame.value, bar.value]) if (box) resizeObserver.observe(box)
-  trackEvent('mv-3d')
 })
 onBeforeUnmount(() => {
   clearInterval(syncTimer)

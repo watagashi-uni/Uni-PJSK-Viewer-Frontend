@@ -423,6 +423,7 @@ async function toggleMv3d(quiet = false) {
   mv3dAsking.value = true
   const id = musicId.value
   await mv3dTerms.open(id, () => { if (id === musicId.value) void showMv3d() }, quiet)
+  if (!quiet) trackEvent('mv-3d', { result: !webAccount.signedIn ? 'login' : !webAccount.qq ? 'bind' : 'open' })
   mv3dAsking.value = false
 }
 async function showMv3d() {
