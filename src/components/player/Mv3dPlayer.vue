@@ -64,7 +64,7 @@ type HostMessage =
   | { type: 'load'; id: number; quality: Mv3dQuality; recast: Mv3dRecast[]; outfits: Mv3dOutfit[] }
   | { type: 'sync'; time: number; playing: boolean; sentAt: number }
   | { type: 'view'; camera: Mv3dCamera; inset: boolean }
-  | { type: 'render'; height: Mv3dHeight; stats: boolean }
+  | { type: 'render'; height: Mv3dHeight; stats: boolean; uncapped: boolean }
 
 const origin = new URL(MV3D_PLAYER_URL, location.href).origin
 
@@ -209,9 +209,9 @@ watch([camera, inset], () => send({ type: 'view', camera: camera.value, inset: i
 
 const fps = ref<number | null>(null)
 function sendRender() {
-  send({ type: 'render', height: settings.height, stats: settings.fps })
+  send({ type: 'render', height: settings.height, stats: settings.fps, uncapped: settings.uncapped })
 }
-watch([() => settings.height, () => settings.fps], () => {
+watch([() => settings.height, () => settings.fps, () => settings.uncapped], () => {
   fps.value = null
   sendRender()
 })
@@ -507,6 +507,13 @@ onBeforeUnmount(() => {
             <button v-for="item in MV3D_RESOLUTIONS" :key="item.value" class="mv3-tab" :class="{ on: settings.height === item.value }" :aria-pressed="settings.height === item.value" @click="setHeight(item.value)">{{ item.label }}</button>
           </div>
           <p class="mv3-hint">越高越清晰，也越吃显卡；画面卡顿时调低。不用重新下载。</p>
+        </div>
+        <div class="mv3-setting">
+          <span class="mv3-label">帧率上限</span>
+          <div class="mv3-tabs" role="group" aria-label="帧率上限">
+            <button v-for="uncapped in [false, true]" :key="String(uncapped)" class="mv3-tab" :class="{ on: settings.uncapped === uncapped }" :aria-pressed="settings.uncapped === uncapped" @click="settings.uncapped = uncapped">{{ uncapped ? '跟随屏幕' : '60' }}</button>
+          </div>
+          <p class="mv3-hint">高刷新率的屏幕可以超过 60 帧，也更费电、更容易发热。</p>
         </div>
         <label class="mv3-setting mv3-switch">
           <span class="mv3-label">显示帧率</span>

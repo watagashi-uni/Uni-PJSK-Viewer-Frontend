@@ -87,14 +87,16 @@ export const MV3D_RESOLUTIONS: { value: Mv3dHeight; label: string }[] = [
   ...(touch ? [] : [{ value: 2160 as const, label: '4K' }]),
 ]
 
-export interface Mv3dSettings { height: Mv3dHeight; fps: boolean; lyrics: boolean }
+/** `uncapped`: as many frames as the screen shows, instead of 60 at most. */
+export interface Mv3dSettings { height: Mv3dHeight; uncapped: boolean; fps: boolean; lyrics: boolean }
 const SETTINGS_KEY = 'mv3dSettings'
 
 function readSettings(): Mv3dSettings {
-  const value: Mv3dSettings = { height: touch ? 720 : 1080, fps: false, lyrics: false }
+  const value: Mv3dSettings = { height: touch ? 720 : 1080, uncapped: !touch, fps: false, lyrics: false }
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<Mv3dSettings> | null
     if (MV3D_RESOLUTIONS.some((item) => item.value === saved?.height)) value.height = saved!.height!
+    if (typeof saved?.uncapped === 'boolean') value.uncapped = saved.uncapped
     if (typeof saved?.fps === 'boolean') value.fps = saved.fps
     if (typeof saved?.lyrics === 'boolean') value.lyrics = saved.lyrics
   } catch { /* Unreadable: the defaults. */ }
