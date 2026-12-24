@@ -1,18 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { Loader2, Undo2 } from 'lucide-vue-next'
+import CostumeThumb from '@/components/CostumeThumb.vue'
 import { useCharacterName } from '@/composables/useCharacterName'
-import { useSavedOutfits } from '@/composables/useSavedOutfits'
+import { useWornOutfits } from '@/composables/useWornOutfits'
 import { useLibraryStore } from '@/stores/library'
 import { useMasterStore } from '@/stores/master'
 import { useWebAccountStore } from '@/stores/webAccount'
-import {
-  castOf, MV3D_CAST, MV3D_OUTFITS, MV3D_ROLES, picksOf, roleKey, roleOf, sameRole, withCast, type OutfitPicks,
-} from '@/utils/mv3dCast'
-import type { OutfitRole } from '@/utils/savedOutfits'
+import { castOf, MV3D_CAST, MV3D_ROLES, roleKey, roleOf, sameRole, withCast } from '@/utils/mv3dCast'
+import { outfitThumbs, type OutfitRole } from '@/utils/savedOutfits'
 import { characterIconUrl, getUnit, UNITS } from '@/utils/units'
 
-/** Who takes each place of a 3D MV, and what they wear. Nothing changes until it is applied. */
+/** Who takes each place of a 3D MV, which waits to be applied, and what they wear, which is chosen in the free-mix page. */
 const props = defineProps<{
   musicId: number
   /** The song's own performers, in order. */
@@ -22,12 +21,11 @@ const props = defineProps<{
   undressed: OutfitRole[]
   busy: boolean
 }>()
-const emit = defineEmits<{ apply: [] }>()
 
 const library = useLibraryStore()
 const account = useWebAccountStore()
 const master = useMasterStore()
-const { outfits } = useSavedOutfits()
+const { wornBy } = useWornOutfits()
 const { characterName } = useCharacterName()
 
 const characters = ref<{ id: number; firstName?: string; givenName: string }[]>([])
@@ -43,56 +41,26 @@ const groups = UNITS.map((unit) => ({ label: unit.label, roles: MV3D_ROLES.filte
 
 /** Original role → who takes the place. */
 const draft = ref<Record<string, string>>({})
-const picks = ref<OutfitPicks>({})
 const stored = computed(() => {
   const recast = castOf(library.get(MV3D_CAST), props.musicId)
-  return {
-    cast: Object.fromEntries(props.cast.map((role) => [roleKey(role), roleKey(recast.find(({ from }) => sameRole(from, role))?.to ?? role)])),
-    picks: picksOf(library.get(MV3D_OUTFITS)),
-  }
+  return Object.fromEntries(props.cast.map((role) => [roleKey(role), roleKey(recast.find(({ from }) => sameRole(from, role))?.to ?? role)]))
 })
-watch(stored, (value) => {
-  draft.value = { ...value.cast }
-  picks.value = { ...value.picks }
-}, { immediate: true })
+watch(stored, (value) => { draft.value = { ...value } }, { immediate: true })
 
 const rows = computed(() => props.cast.map((original) => {
   const role = roleOf(draft.value[roleKey(original)] ?? '') ?? original
-  return {
-    original,
-    key: roleKey(original),
-    role,
-    changed: !sameRole(role, original),
-    outfits: outfits.value.filter((outfit) => outfit.characterId === role.characterId)
-      .map((outfit) => ({ ...outfit, locked: outfit.publishedAt > Date.now() && !account.spoiler3d })),
-  }
+  const { outfit, isDefault } = wornBy(role.characterId, (worn) => worn.publishedAt <= Date.now() || account.spoiler3d, role.unit)
+  return { original, key: roleKey(original), role, changed: !sameRole(role, original), thumbs: outfitThumbs(outfit), outfitName: isDefault ? '默认衣装' : outfit.name }
 }))
-const pickOf = (characterId: number) => (outfits.value.some((outfit) => outfit.id === picks.value[characterId] && outfit.characterId === characterId) ? picks.value[characterId] : '')
-/** What this song would look like; other characters' outfits do not matter here. */
-const look = (cast: Record<string, string>, chosen: OutfitPicks) => JSON.stringify(props.cast.map((role) => {
-  const stand = cast[roleKey(role)] ?? roleKey(role)
-  return [stand, chosen[roleOf(stand)?.characterId ?? 0] ?? '']
-}))
-const isChanged = computed(() => look(draft.value, picks.value) !== look(stored.value.cast, stored.value.picks))
-const isOriginal = computed(() => rows.value.every((row) => !row.changed && !pickOf(row.role.characterId)))
-
-function pick(characterId: number, id: string) {
-  const next = { ...picks.value }
-  if (id) next[characterId] = id
-  else delete next[characterId]
-  picks.value = next
-}
+const isChanged = computed(() => rows.value.some((row) => roleKey(row.role) !== stored.value[row.key]))
+const isOriginal = computed(() => rows.value.every((row) => !row.changed))
 
 function apply() {
   const recast = rows.value.filter((row) => row.changed).map((row) => ({ from: row.original, to: row.role }))
   library.put(MV3D_CAST, withCast(library.get(MV3D_CAST), props.musicId, recast))
-  library.put(MV3D_OUTFITS, Object.keys(picks.value).length ? { ...picks.value } : null)
-  emit('apply')
 }
 
 function reset() {
-  for (const row of rows.value) pick(row.role.characterId, '')
-  for (const role of props.cast) pick(role.characterId, '')
   draft.value = Object.fromEntries(props.cast.map((role) => [roleKey(role), roleKey(role)]))
   apply()
 }
@@ -111,29 +79,22 @@ function reset() {
             </optgroup>
           </select>
         </label>
-        <label class="cast-field">
-          <span class="cast-label">衣装</span>
-          <select
-            class="cast-select"
-            :value="pickOf(row.role.characterId)"
-            :disabled="!row.outfits.length"
-            :aria-label="`${nameOf(row.role)}的衣装`"
-            @change="pick(row.role.characterId, ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="">{{ row.changed ? '默认衣装' : '这首歌原来的' }}</option>
-            <option v-for="outfit in row.outfits" :key="outfit.id" :value="outfit.id" :disabled="outfit.locked">{{ outfit.name }}{{ outfit.locked ? '（尚未公开）' : '' }}</option>
-          </select>
-        </label>
+        <RouterLink
+          class="cast-outfit"
+          :to="`/costumes/custom?character=${row.role.characterId}`"
+          target="_blank"
+          :title="`${row.outfitName}，点开更换`"
+          :aria-label="`更换${nameOf(row.role)}的衣装，现在是${row.outfitName}`"
+        >
+          <CostumeThumb v-for="(thumb, index) in row.thumbs" :key="index" :assetbundle-name="thumb" class="cast-thumb" />
+        </RouterLink>
       </li>
     </ul>
     <p v-if="unfilled.length" class="cast-note" role="status">{{ unfilled.map(nameOf).join('、') }}的位置没能换人，模型没有下载成功。</p>
     <p v-if="undressed.length" class="cast-note" role="status">{{ undressed.map(nameOf).join('、') }}的衣装没能换上，找不到对应的模型。</p>
     <footer class="cast-foot">
-      <p class="cast-hint">
-        角色只在这首歌里换，衣装按角色记住。更多衣装可以在
-        <RouterLink to="/costumes/custom">衣装自由搭配</RouterLink> 的 3D 预览里保存。
-      </p>
-      <button class="cast-button" :disabled="busy || isOriginal" @click="reset"><Undo2 class="h-3.5 w-3.5" /> 恢复原样</button>
+      <p class="cast-hint">角色只在这首歌里换。衣装用「衣装自由搭配」里给每个角色选好的，点图片就能去换，换好后这里会跟着更新。</p>
+      <button class="cast-button" :disabled="busy || isOriginal" @click="reset"><Undo2 class="h-3.5 w-3.5" /> 恢复原角色</button>
       <button class="cast-button cast-button--main" :disabled="busy || !isChanged" @click="apply"><Loader2 v-if="busy" class="h-3.5 w-3.5 animate-spin" /> 应用</button>
     </footer>
   </section>
@@ -161,7 +122,7 @@ function reset() {
   display: grid;
   align-items: end;
   gap: 0.5rem;
-  grid-template-columns: 2.25rem minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
 }
 
 .cast-icon {
@@ -230,8 +191,21 @@ function reset() {
   opacity: 0.65;
 }
 
-.cast-hint a {
-  text-decoration: underline;
+.cast-outfit {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.cast-thumb {
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0.125rem;
+  border-radius: 0.5rem;
+  background: rgb(255 255 255 / 0.1);
+}
+
+.cast-outfit:hover .cast-thumb {
+  background: rgb(255 255 255 / 0.2);
 }
 
 .cast-button {

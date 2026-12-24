@@ -80,7 +80,7 @@ function mountPreview(props, options = {}) {
   }
   const modules = {
     vue: { ...Vue, vModelSelect: {} },
-    'lucide-vue-next': Object.fromEntries(['Box', 'RotateCcw', 'Maximize2', 'Minimize2'].map(name => [name, { render: () => Vue.h('i') }])),
+    'lucide-vue-next': Object.fromEntries(['Box', 'Check', 'RotateCcw', 'Maximize2', 'Minimize2', 'Save'].map(name => [name, { render: () => Vue.h('i') }])),
     '@/stores/master': { useMasterStore: () => fakeMaster },
     '@/utils/haruki3d': {
       COSTUME_3D_BASE_URL: 'https://assets.example/raw/jp/', isWebGL2Supported: () => true,
@@ -119,6 +119,9 @@ function mountPreview(props, options = {}) {
       },
     },
     '@/utils/analytics': { trackEvent() {} },
+    '@/composables/useSavedOutfits': { useSavedOutfits: () => ({ save: () => null, find: () => undefined }) },
+    '@/composables/useWornOutfits': { useWornOutfits: () => ({ wear() {} }) },
+    '@/utils/completeOutfit': { completeOutfit: async choice => ({ ...choice }) },
     '@/composables/useCharacterName': { useCharacterName: () => ({ characterName: character => `${character?.id ?? ''}` }) },
     '@/components/ZhText.vue': { default: { props: ['text'], render() { return Vue.h('span', this.text) } } },
   }

@@ -1,20 +1,29 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useSettingsStore } from '@/stores/settings'
 import { useMasterStore } from '@/stores/master'
 import {
   ArrowLeft,
   Check,
   Dices,
+  RotateCcw,
   Scissors,
   Shirt,
   Sparkles,
   UserRoundCog,
 } from 'lucide-vue-next'
+import CharacterOutfits from '@/components/CharacterOutfits.vue'
 import Costume3DPreview from '@/components/Costume3DPreview.vue'
 import CostumeThumb from '@/components/CostumeThumb.vue'
 import SavedOutfits from '@/components/SavedOutfits.vue'
+import { useBackToList } from '@/composables/useBackToList'
 import type { SavedOutfitEntry } from '@/composables/useSavedOutfits'
+import { useWornOutfits } from '@/composables/useWornOutfits'
+import { defaultOutfitOf } from '@/data/defaultOutfits'
+import { completeOutfit } from '@/utils/completeOutfit'
+import { sameChoice, type OutfitChoice, type SavedOutfit } from '@/utils/savedOutfits'
+import { characterIconUrl, getUnit } from '@/utils/units'
 import { buildCostumeGroups, COSTUME_PART_LABELS } from '@/utils/costume'
 import {
   findRuntimePart,
@@ -60,6 +69,8 @@ interface PickerItem {
   variant: CostumeColorVariant
 }
 
+const route = useRoute()
+const router = useRouter()
 const { characterName: formatCharacterName } = useCharacterName()
 const masterStore = useMasterStore()
 const settingsStore = useSettingsStore()
@@ -69,6 +80,7 @@ const characters = ref<Character[]>([])
 const characterRoles = ref<Character3dRole[]>([])
 const groups = ref<CostumeGroup[]>([])
 const isLoading = ref(true)
+const loadError = ref('')
 const runtimeLoading = ref(false)
 const runtimeError = ref('')
 const roleTransitionActive = ref(false)
@@ -351,6 +363,7 @@ function selectColor(item: PickerItem, variant: CostumeColorVariant) {
 }
 
 function applySelection(item: PickerItem) {
+  edited = true
   if (item.partType === 'body') selectedBody.value = item
   else if (item.partType === 'head') selectedHead.value = item
   else selectedHair.value = item
@@ -381,8 +394,8 @@ function resetSelectionsToDefaults() {
   lastPicked.value = null
 }
 
-/** 正在打开的保存衣装，等角色的部件数据到齐后再选上 */
-let openingOutfit: SavedOutfitEntry | null = null
+/** 正在打开的衣装，等角色的部件数据到齐后再选上；默认衣装不用选 */
+let openingOutfit: SavedOutfit | null = null
 const outfitNotice = ref('')
 
 function findExact(items: PickerItem[], costume3dId: number): PickerItem | null {
@@ -390,17 +403,23 @@ function findExact(items: PickerItem[], costume3dId: number): PickerItem | null 
   return item?.variant.costume3dId === costume3dId ? item : null
 }
 
-async function openOutfit(outfit: SavedOutfitEntry) {
+async function showOutfit(characterId: number, outfit: SavedOutfit | null) {
   outfitNotice.value = ''
   openingOutfit = outfit
-  selectedCharacterId.value = outfit.characterId
-  selectedUnit.value = outfit.unit
-  crossBodyEnabled.value = !!outfit.bodyFrom
-  bodyCharacterId.value = outfit.bodyFrom?.characterId ?? outfit.characterId
-  bodyUnit.value = outfit.bodyFrom?.unit ?? outfit.unit
+  if (previewRole.value?.characterId !== characterId) {
+    previewRole.value = mainRoleData.value = bodyRoleData.value = null
+    selectedBody.value = selectedHead.value = selectedHair.value = null
+    activePart.value = 'body'
+    searches.value = { body: '', head: '', hair: '' }
+  }
+  selectedCharacterId.value = characterId
+  selectedUnit.value = outfit?.unit ?? unitsFor(characterId)[0] ?? ''
+  crossBodyEnabled.value = !!outfit?.bodyFrom
+  bodyCharacterId.value = outfit?.bodyFrom?.characterId ?? characterId
+  bodyUnit.value = outfit?.bodyFrom?.unit ?? selectedUnit.value
   // 角色没变时不会触发下面的监听，这里总是再载入一次；数据有缓存，前面的载入会自动作废
   await nextTick()
-  void loadRoleData(false)
+  void loadRoleData(true)
 }
 
 function dressOpeningOutfit() {
@@ -435,6 +454,7 @@ async function loadRoleData(resetAll: boolean) {
     const [main, body] = await Promise.all([
       loadRuntimeRoleData(mainCharacterId, mainUnit),
       loadRuntimeRoleData(bodyCharacter, targetUnit),
+      loadCostumes(),
     ])
     if (generation !== roleLoadGeneration) return
     mainRoleData.value = main
@@ -465,20 +485,88 @@ async function loadRoleData(resetAll: boolean) {
   }
 }
 
-function chooseCharacter(characterId: number) {
-  if (selectedCharacterId.value === characterId) return
-  const character = characters.value.find(entry => entry.id === characterId)
-  void beginRoleTransition(`正在换成 ${characterName(character)}…`, () => {
-    selectedCharacterId.value = characterId
-    selectedUnit.value = unitsFor(characterId)[0] ?? ''
-    if (!crossBodyEnabled.value) {
-      bodyCharacterId.value = characterId
-      bodyUnit.value = selectedUnit.value
-    }
-  })
+// ----- 首页是所有角色现在的衣装，点进去换其中一个；换好的马上穿上 -----
+
+const { chosen, wear, wearDefault } = useWornOutfits()
+const isPublic = (outfit: SavedOutfit) => settingsStore.showSpoilers || outfit.publishedAt <= Date.now()
+const editingId = computed(() => {
+  const id = Number(route.query.character)
+  return Number.isInteger(id) && id >= 1 && id <= 26 ? id : null
+})
+const closeEditor = useBackToList('/costumes/custom')
+/** 从首页的保存列表打开时，进了编辑页再穿上 */
+let openingSaved: SavedOutfitEntry | null = null
+/** 自己动过才记下来，刚打开时显示的不算 */
+let edited = false
+const wearError = ref('')
+
+function edit(characterId: number) {
+  void router.push({ query: { character: characterId } })
+}
+
+function openSaved(outfit: SavedOutfitEntry) {
+  if (editingId.value === outfit.characterId) {
+    edited = true
+    void showOutfit(outfit.characterId, outfit)
+  } else {
+    openingSaved = outfit
+    edit(outfit.characterId)
+  }
+}
+
+watch([editingId, isLoading], ([id, loading]) => {
+  if (id === null || loading) return
+  void loadCostumes()
+  window.scrollTo({ top: 0 })
+  wearError.value = ''
+  const worn = chosen.value.get(id)
+  edited = openingSaved !== null
+  void showOutfit(id, openingSaved ?? (worn && isPublic(worn) ? worn : null))
+  openingSaved = null
+})
+
+const choice = computed<OutfitChoice | null>(() => {
+  const role = previewRole.value
+  const [body, head, hair] = [selectedBody.value, selectedHead.value, selectedHair.value].map(item => item?.variant.costume3dId)
+  if (!role || !body || !head || !hair) return null
+  const bodyFrom = role.bodyRole && role.bodyRole.characterId !== role.characterId ? { bodyFrom: role.bodyRole } : {}
+  return { characterId: role.characterId, unit: role.unit, body, head, hair, ...bodyFrom }
+})
+const isDefault = computed(() => choice.value !== null && sameChoice(choice.value, defaultOutfitOf(choice.value.characterId)))
+let wearGeneration = 0
+watch(choice, async (value) => {
+  const generation = ++wearGeneration
+  if (!edited || !value || value.characterId !== editingId.value) return
+  wearError.value = ''
+  try {
+    const outfit = isDefault.value ? null : await completeOutfit(value)
+    if (generation !== wearGeneration) return
+    if (!outfit) wearDefault(value.characterId)
+    else if (!wear(outfit)) wearError.value = '浏览器不允许保存数据，关闭页面后这套搭配会丢失'
+  } catch (error) {
+    if (generation === wearGeneration) wearError.value = error instanceof Error ? error.message : '没能保存这套搭配，请重试'
+  }
+})
+
+function restoreDefault() {
+  if (editingId.value === null) return
+  edited = false
+  wearDefault(editingId.value)
+  void showOutfit(editingId.value, null)
+}
+
+function chooseUnit(unit: string) {
+  edited = true
+  selectedUnit.value = unit
+}
+
+function chooseBodyUnit(unit: string) {
+  edited = true
+  bodyUnit.value = unit
 }
 
 function toggleCrossBody() {
+  edited = true
   const willEnable = !crossBodyEnabled.value
   void beginRoleTransition(willEnable ? '正在开启跨角色身体…' : '正在恢复角色身体…', () => {
     crossBodyEnabled.value = willEnable
@@ -489,6 +577,7 @@ function toggleCrossBody() {
 
 function chooseBodyCharacter(characterId: number) {
   if (bodyCharacterId.value === characterId) return
+  edited = true
   const character = characters.value.find(entry => entry.id === characterId)
   void beginRoleTransition(`正在加载 ${characterName(character)} 的身体…`, () => {
     bodyCharacterId.value = characterId
@@ -534,22 +623,36 @@ watch(searches, () => {
 }, { deep: true })
 
 async function loadData() {
-  isLoading.value = true
   try {
-    const [costumes, links, characterData, unitData] = await Promise.all([
-      masterStore.getMaster<Costume3d>('costume3ds'),
-      masterStore.getMaster<CardCostume3d>('cardCostume3ds'),
+    const [characterData, unitData] = await Promise.all([
       masterStore.getMaster<Character>('gameCharacters'),
       masterStore.getMaster<Character3dRole>('character3ds'),
     ])
-    groups.value = buildCostumeGroups(costumes, links)
-    characters.value = characterData
+    characters.value = characterData.filter(character => character.id <= 26).sort((a, b) => a.id - b.id)
     characterRoles.value = unitData
-  } catch (error) {
-    console.error('加载自由选择器数据失败:', error)
-  } finally {
     isLoading.value = false
+  } catch (error) {
+    console.error('加载角色数据失败:', error)
+    loadError.value = '游戏资料加载失败，请稍后重试'
   }
+}
+
+/** 衣装表很大，进了编辑页才载入 */
+let costumesRequest: Promise<void> | null = null
+function loadCostumes(): Promise<void> {
+  return costumesRequest ??= (async () => {
+    try {
+      const [costumes, links] = await Promise.all([
+        masterStore.getMaster<Costume3d>('costume3ds'),
+        masterStore.getMaster<CardCostume3d>('cardCostume3ds'),
+      ])
+      groups.value = buildCostumeGroups(costumes, links)
+    } catch (error) {
+      console.error('加载衣装数据失败:', error)
+      costumesRequest = null
+      loadError.value = '衣装资料加载失败，请稍后重试'
+    }
+  })()
 }
 
 onMounted(loadData)
@@ -562,118 +665,97 @@ onBeforeUnmount(() => {
 <template>
   <div class="space-y-6 pb-12">
     <div>
-      <RouterLink to="/costumes" class="back-link mb-2">
+      <button v-if="editingId !== null" type="button" class="back-link mb-2" @click="closeEditor">
+        <ArrowLeft class="w-4 h-4" /> 返回全部角色
+      </button>
+      <RouterLink v-else to="/costumes" class="back-link mb-2">
         <ArrowLeft class="w-4 h-4" /> 返回衣装列表
       </RouterLink>
-      <PageHeader title="衣装自由搭配" description="自由组合服装、发饰与发型；选中一个部件后，同套部件会排到其他栏最前。">
+      <PageHeader
+        title="衣装自由搭配"
+        :description="editingId === null ? '每个角色现在穿的衣装都在这里，点进去更换服装、头饰和发型。' : '选好就会自动保存；选中一个部件后，同套部件会排到其他栏最前。'"
+      >
         <template #icon><Dices /></template>
       </PageHeader>
     </div>
 
-    <div v-if="isLoading" class="flex justify-center py-24">
+    <div v-if="loadError" class="alert alert-error text-sm" role="alert">{{ loadError }}</div>
+    <div v-else-if="isLoading" class="flex justify-center py-24">
       <span class="loading loading-spinner loading-lg text-primary"></span>
     </div>
 
-    <template v-else>
-      <SavedOutfits @open="openOutfit" />
-      <p v-if="outfitNotice" class="text-sm text-warning" role="status">{{ outfitNotice }}</p>
+    <template v-else-if="editingId === null">
+      <CharacterOutfits :characters="characters" @open="edit" />
+      <SavedOutfits @open="openSaved" />
+    </template>
 
+    <template v-else>
       <section class="card bg-base-100">
-        <div class="card-body p-4">
-          <h2 class="text-sm font-bold text-base-content/65 mb-1">1. 选择角色</h2>
-          <CharacterPicker
-            :model-value="selectedCharacterId"
-            @update:model-value="value => { if (typeof value === 'number') chooseCharacter(value) }"
-          />
-          <select
-            v-if="selectedCharacterId !== null && mainUnitOptions.length > 1"
-            v-model="selectedUnit"
-            class="select select-bordered select-sm w-full max-w-xs mt-3"
-          >
-            <option v-for="unit in mainUnitOptions" :key="unit" :value="unit">{{ unit }}</option>
-          </select>
+        <div class="card-body gap-4 p-4">
+          <div class="flex flex-wrap items-center gap-3">
+            <img :src="characterIconUrl(editingId)" alt="" class="h-11 w-11 shrink-0 rounded-full" />
+            <div class="min-w-0 flex-1 basis-32">
+              <h2 class="truncate font-bold">{{ characterName(selectedCharacter) }}</h2>
+              <p class="text-xs" :class="wearError ? 'text-error' : 'text-base-content/55'" role="status">
+                {{ wearError || (!choice ? '正在载入…' : isDefault ? '现在穿的是默认衣装' : '已换上，会自动保存') }}
+              </p>
+            </div>
+            <select
+              v-if="mainUnitOptions.length > 1"
+              :value="selectedUnit"
+              class="select select-bordered select-sm w-auto max-w-full"
+              aria-label="哪个组合的造型"
+              @change="chooseUnit(($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="unit in mainUnitOptions" :key="unit" :value="unit">{{ getUnit(unit)?.label ?? unit }}</option>
+            </select>
+            <button type="button" class="btn btn-sm btn-ghost gap-1" :disabled="!choice || isDefault" @click="restoreDefault">
+              <RotateCcw class="h-3.5 w-3.5" /> 恢复默认
+            </button>
+          </div>
+
+          <div role="tablist" aria-label="要更换的部位" class="grid max-w-md grid-cols-3 gap-2">
+            <button
+              v-for="partType in pickerParts"
+              :key="partType"
+              type="button"
+              role="tab"
+              :aria-selected="activePart === partType"
+              class="min-w-0 cursor-pointer rounded-xl border p-1.5 text-left transition-colors hover:border-primary"
+              :class="activePart === partType ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-base-300'"
+              @click="activePart = partType"
+            >
+              <CostumeThumb :assetbundle-name="currentSelection(partType)?.variant.assetbundleName ?? ''" class="aspect-square w-full rounded-lg bg-base-200 p-1" />
+              <span class="mt-1.5 flex items-center gap-1 text-xs font-semibold"><component :is="pickerIcon(partType)" class="h-3.5 w-3.5 shrink-0" /> {{ COSTUME_PART_LABELS[partType] }}</span>
+              <span class="block truncate text-[10px] text-base-content/50 sm:text-xs">
+                <ZhText v-if="currentSelection(partType)" :text="currentSelection(partType)!.name" table="costume3ds" path="name" layout="inline" />
+                <template v-else>…</template>
+              </span>
+            </button>
+          </div>
+          <p v-if="outfitNotice" class="text-sm text-warning" role="status">{{ outfitNotice }}</p>
         </div>
       </section>
 
-      <div v-if="selectedCharacterId === null" class="text-center py-20 text-base-content/45">
-        <Dices class="w-16 h-16 mx-auto mb-3 opacity-25" />
-        请先选择一名角色
+      <div v-if="runtimeError" class="alert alert-error text-sm">{{ runtimeError }}</div>
+      <div v-else-if="!previewRole" class="flex justify-center py-16">
+        <span class="loading loading-spinner loading-lg text-primary"></span>
       </div>
 
       <template v-else>
-        <section class="card border border-secondary/30 bg-secondary/5">
-          <div class="card-body p-4 gap-3">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 class="font-bold flex items-center gap-2">
-                  <UserRoundCog class="w-5 h-5 text-secondary" /> 娱乐：跨角色身体
-                  <span class="badge badge-secondary badge-sm">实验</span>
-                </h2>
-                <p class="text-xs text-base-content/55 mt-1">
-                  保留 {{ characterName(selectedCharacter) }} 的头部与发型，加载目标角色的身体；目标不限性别。
-                </p>
-              </div>
-              <button
-                class="btn btn-sm"
-                :class="crossBodyEnabled ? 'btn-secondary' : 'btn-outline'"
-                @click="toggleCrossBody"
-              >
-                {{ crossBodyEnabled ? '已开启' : '开启' }}
-              </button>
-            </div>
-
-            <template v-if="crossBodyEnabled">
-              <div class="pt-3 border-t border-secondary/20">
-                <CharacterPicker
-                  :model-value="effectiveBodyCharacterId"
-                  @update:model-value="value => { if (typeof value === 'number') chooseBodyCharacter(value) }"
-                >
-                  <template #label>身体来自</template>
-                </CharacterPicker>
-              </div>
-              <select
-                v-if="bodyUnitOptions.length > 1"
-                v-model="bodyUnit"
-                class="select select-bordered select-sm w-full max-w-xs"
-              >
-                <option v-for="unit in bodyUnitOptions" :key="unit" :value="unit">{{ unit }}</option>
-              </select>
-            </template>
-          </div>
-        </section>
-
-        <div v-if="runtimeError" class="alert alert-error text-sm">
-          {{ runtimeError }}
-        </div>
-
         <div class="relative min-h-72 rounded-xl">
           <div
             class="space-y-6 transition-opacity duration-200"
             :class="{ 'pointer-events-none select-none opacity-45': roleTransitionVisible }"
             :aria-busy="roleTransitionActive || runtimeLoading"
           >
-            <div role="tablist" class="tabs tabs-box p-1">
-              <button
-                v-for="partType in pickerParts"
-                :key="partType"
-                role="tab"
-                class="tab h-11 flex-1 gap-1.5"
-                :class="{ 'tab-active': activePart === partType }"
-                @click="activePart = partType"
-              >
-                <component :is="pickerIcon(partType)" class="w-4 h-4" />
-                {{ COSTUME_PART_LABELS[partType] }}
-                <span class="text-[10px] opacity-55">{{ baseItems[partType].length }}</span>
-              </button>
-            </div>
-
             <section class="card bg-base-100 border border-base-300 overflow-hidden">
               <div class="card-body p-0 gap-0">
                 <div class="p-3 sm:p-4 border-b border-base-200">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <h2 class="font-bold flex items-center gap-2">
                       <component :is="pickerIcon(activePart)" class="w-5 h-5 text-primary" />
-                      2. 选择{{ COSTUME_PART_LABELS[activePart] }}
+                      选择{{ COSTUME_PART_LABELS[activePart] }}
                       <span class="badge badge-ghost badge-sm">{{ baseItems[activePart].length }} 套</span>
                     </h2>
                     <p v-if="activePart === 'body' && crossBodyEnabled" class="text-xs text-secondary">
@@ -791,9 +873,52 @@ onBeforeUnmount(() => {
           </Transition>
         </div>
 
+        <section class="card border border-secondary/30 bg-secondary/5">
+          <div class="card-body p-4 gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="font-bold flex items-center gap-2">
+                  <UserRoundCog class="w-5 h-5 text-secondary" /> 娱乐：跨角色身体
+                  <span class="badge badge-secondary badge-sm">实验</span>
+                </h2>
+                <p class="text-xs text-base-content/55 mt-1">
+                  保留 {{ characterName(selectedCharacter) }} 的头部与发型，加载目标角色的身体；目标不限性别。
+                </p>
+              </div>
+              <button
+                class="btn btn-sm"
+                :class="crossBodyEnabled ? 'btn-secondary' : 'btn-outline'"
+                @click="toggleCrossBody"
+              >
+                {{ crossBodyEnabled ? '已开启' : '开启' }}
+              </button>
+            </div>
+
+            <template v-if="crossBodyEnabled">
+              <div class="pt-3 border-t border-secondary/20">
+                <CharacterPicker
+                  :model-value="effectiveBodyCharacterId"
+                  @update:model-value="value => { if (typeof value === 'number') chooseBodyCharacter(value) }"
+                >
+                  <template #label>身体来自</template>
+                </CharacterPicker>
+              </div>
+              <select
+                v-if="bodyUnitOptions.length > 1"
+                :value="bodyUnit"
+                class="select select-bordered select-sm w-full max-w-xs"
+                aria-label="身体用哪个组合的造型"
+                @change="chooseBodyUnit(($event.target as HTMLSelectElement).value)"
+              >
+                <option v-for="unit in bodyUnitOptions" :key="unit" :value="unit">{{ getUnit(unit)?.label ?? unit }}</option>
+              </select>
+            </template>
+          </div>
+        </section>
+
         <section class="card bg-base-100">
           <div class="card-body p-4 sm:p-6">
-            <h2 class="font-bold mb-1">3. 预览自由搭配</h2>
+            <h2 class="font-bold mb-1">预览</h2>
             <p class="text-xs text-base-content/50 mb-3">
               不可用或源文件缺失的已选部件会显示“暂无”，不会替换为默认部件。
             </p>
@@ -822,6 +947,8 @@ onBeforeUnmount(() => {
             />
           </div>
         </section>
+
+        <SavedOutfits :character-id="editingId" @open="openSaved" />
       </template>
     </template>
   </div>

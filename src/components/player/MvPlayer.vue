@@ -318,6 +318,11 @@ function onStagePointerDown(event: PointerEvent) {
   lastPointer = event.pointerType
 }
 
+/** A finger keeps the controls while it is on them; whether a tap brings them back is up to the tap. */
+function onPointerMove(event: PointerEvent) {
+  if (event.pointerType === 'mouse' || chromeShown.value) wake()
+}
+
 /**
  * A click plays or pauses (a double click toggles full screen). In full screen on a touch
  * screen a tap shows or hides the controls instead, as video players do.
@@ -328,7 +333,7 @@ function onStageClick() {
     return
   }
   if (full.value && lastPointer !== 'mouse') {
-    if (chromeShown.value && overlaps.value && playing.value) {
+    if (chromeShown.value && (overlaps.value || !playing.value)) {
       clearTimeout(hideTimer)
       chromeShown.value = false
     } else {
@@ -414,7 +419,7 @@ onBeforeUnmount(() => {
       role="region"
       :aria-label="source ? 'MV' : 'KTV'"
       @keydown="onKeydown"
-      @pointermove="wake"
+      @pointermove="onPointerMove"
     >
       <div ref="stage" class="mvp-stage" @pointerdown="onStagePointerDown" @click="onStageClick" @dblclick="onStageDoubleClick">
         <div ref="frame" class="mvp-frame" :class="{ 'mvp-frame--fill': strip && full }" :style="{ '--mv-ratio': frameRatio }">
@@ -468,7 +473,7 @@ onBeforeUnmount(() => {
           </div>
 
           <Transition name="mvp-fade">
-            <button v-if="!playing && !(active && player.isBuffering)" class="mvp-bigplay" :aria-label="active ? '播放' : '播放 MV'" @click.stop="togglePlay">
+            <button v-if="!playing && !(active && player.isBuffering) && (!full || chromeShown)" class="mvp-bigplay" :aria-label="active ? '播放' : '播放 MV'" @click.stop="togglePlay">
               <Play class="ml-1 h-8 w-8" fill="currentColor" />
             </button>
           </Transition>

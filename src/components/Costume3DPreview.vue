@@ -31,7 +31,9 @@ import type { CostumePart, CostumeColorVariant } from '@/types/costume'
 import { trackEvent } from '@/utils/analytics'
 import { useCharacterName } from '@/composables/useCharacterName'
 import { useSavedOutfits } from '@/composables/useSavedOutfits'
-import { describeOutfit, type OutfitChoice } from '@/utils/savedOutfits'
+import { useWornOutfits } from '@/composables/useWornOutfits'
+import { completeOutfit } from '@/utils/completeOutfit'
+import type { OutfitChoice } from '@/utils/savedOutfits'
 import ZhText from '@/components/ZhText.vue'
 
 interface Character {
@@ -218,13 +220,25 @@ async function buildRecipe() {
   }
 }
 
-// 保存衣装：记下画面里实际穿着的部件（没选的部位是补上的默认部件），换台设备或在别的页面也能照样穿上
+// 保存衣装：记下画面里实际穿着的部件（没选的部位是补上的默认部件），换台设备或在别的页面也能照样穿上。
+// 自由搭配页的部件都是选好的，按当前选择保存，不用等画面
 const { save, find } = useSavedOutfits()
+const { wear } = useWornOutfits()
 const worn = ref<OutfitChoice | null>(null)
-const isSaved = computed(() => worn.value !== null && find(worn.value) !== undefined)
+const picked = ref<OutfitChoice | null>(null)
+const saveable = computed(() => (props.selection ? picked.value : worn.value))
+const isSaved = computed(() => saveable.value !== null && find(saveable.value) !== undefined)
 const saveBusy = ref(false)
 const saveMessage = ref('')
-watch(worn, () => { saveMessage.value = '' })
+watch(saveable, () => { saveMessage.value = '' })
+let pickGeneration = 0
+watch(() => [props.characterId, props.unit, props.bodyRole, props.selection], async () => {
+  if (!props.selection) return
+  const generation = ++pickGeneration
+  // 有部件没有 3D 模型时不能保存，画面那边会说明原因
+  const recipe = await buildRecipe().catch(() => null)
+  if (generation === pickGeneration) picked.value = recipe && choiceOf(recipe)
+}, { immediate: true })
 
 function choiceOf(recipe: Awaited<ReturnType<typeof buildRecipe>>): OutfitChoice {
   return {
@@ -238,16 +252,14 @@ function choiceOf(recipe: Awaited<ReturnType<typeof buildRecipe>>): OutfitChoice
 }
 
 async function saveOutfit() {
-  const choice = worn.value
+  const choice = saveable.value
   if (!choice || saveBusy.value || isSaved.value) return
   saveBusy.value = true
   try {
-    const content = await loadCostumeContent()
-    const [rows, bodyRows] = await Promise.all([choice.characterId, choice.bodyFrom?.characterId ?? choice.characterId].map(id => content.provideMasterData(id)))
-    const described = describeOutfit(choice, rows!, bodyRows!)
-    if (!described) throw new Error('这套衣装缺少模型资料，无法保存')
-    const { costumeName, ...outfit } = described
-    saveMessage.value = save({ ...outfit, name: costumeName || '未命名衣装' }) ?? '已保存，可以在「衣装自由搭配」页找到'
+    const outfit = await completeOutfit(choice)
+    // 自由搭配页选什么就穿什么，这里保存时再给角色换上
+    if (!props.selection) wear(outfit)
+    saveMessage.value = save(outfit) ?? (props.selection ? '已保存，在下面的「保存的衣装」里' : '已保存并给角色换上，可以在「衣装自由搭配」页更换')
     trackEvent('costume-save', { from: previewSource })
   } catch (error) {
     saveMessage.value = error instanceof Error ? error.message : '保存失败，请重试'
@@ -558,10 +570,18 @@ onBeforeUnmount(() => {
 
     <!-- 未开始：按需加载入口 -->
     <div v-if="!started" class="bg-base-200 rounded-xl p-6 flex flex-col items-center gap-3">
-      <p class="text-sm text-base-content/60">在线预览该衣装的 3D 模型</p>
-      <button class="btn btn-primary btn-sm" @click="start">
-        <Box class="w-4 h-4" /> 加载 3D 预览
-      </button>
+      <p class="text-sm text-base-content/60">在线预览该衣装的 3D 模型{{ props.selection ? '，不加载也可以直接保存' : '' }}</p>
+      <div class="flex flex-wrap justify-center gap-2">
+        <button class="btn btn-primary btn-sm" @click="start">
+          <Box class="w-4 h-4" /> 加载 3D 预览
+        </button>
+        <button v-if="props.selection" class="btn btn-outline btn-sm" :disabled="!saveable || isSaved || saveBusy" @click="saveOutfit">
+          <Check v-if="isSaved" class="w-4 h-4" />
+          <Save v-else class="w-4 h-4" />
+          {{ isSaved ? '已保存' : '保存衣装' }}
+        </button>
+      </div>
+      <p v-if="saveMessage" role="status" class="text-xs text-base-content/70">{{ saveMessage }}</p>
     </div>
 
     <template v-else>
@@ -595,7 +615,7 @@ onBeforeUnmount(() => {
         <button class="btn btn-xs btn-outline" :aria-pressed="archiveBackground" :disabled="isBusy || backgroundBusy" @click="toggleArchiveBackground">
           {{ backgroundBusy ? '正在加载背景…' : archiveBackground ? '隐藏原版背景' : '显示原版背景' }}
         </button>
-        <button class="btn btn-xs btn-outline gap-1" :disabled="!worn || isSaved || saveBusy" @click="saveOutfit">
+        <button class="btn btn-xs btn-outline gap-1" :disabled="!saveable || isSaved || saveBusy" @click="saveOutfit">
           <Check v-if="isSaved" class="w-3.5 h-3.5" />
           <Save v-else class="w-3.5 h-3.5" />
           {{ isSaved ? '已保存' : '保存衣装' }}

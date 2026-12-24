@@ -19,6 +19,7 @@ const props = defineProps<{
 const settingsStore = useSettingsStore()
 
 const candidates = computed(() => {
+  if (!props.assetbundleName) return []
   const names = [props.assetbundleName]
   if (props.assetbundleName.includes('unique_')) {
     names.push(props.assetbundleName.replace(/unique_/g, ''))

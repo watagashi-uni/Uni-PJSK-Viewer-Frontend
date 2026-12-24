@@ -7,13 +7,13 @@ import {
 } from '@/composables/useMv3d'
 import { useMv3dTerms } from '@/composables/useMv3dTerms'
 import { SUBTITLE_EXTRAS, SUBTITLE_SIZES, useMvSettings } from '@/composables/useMvSettings'
-import { useSavedOutfits } from '@/composables/useSavedOutfits'
+import { useWornOutfits } from '@/composables/useWornOutfits'
 import { useVocalLyrics } from '@/composables/useVocalLyrics'
 import { useLibraryStore } from '@/stores/library'
 import { usePlayerStore } from '@/stores/player'
 import { useWebAccountStore } from '@/stores/webAccount'
 import { trackEvent } from '@/utils/analytics'
-import { castOf, MV3D_CAST, MV3D_OUTFITS, MV3D_ROLES, outfitsFor, picksOf, type Mv3dOutfit, type Mv3dRecast } from '@/utils/mv3dCast'
+import { castOf, MV3D_CAST, outfitsFor, stagedLook, type Mv3dOutfit, type Mv3dRecast } from '@/utils/mv3dCast'
 import type { SubtitleExtra } from '@/utils/musicVideos'
 import type { PlayerTrackInfo } from '@/utils/playerTracks'
 import type { OutfitRole } from '@/utils/savedOutfits'
@@ -41,7 +41,7 @@ const player = usePlayerStore()
 const library = useLibraryStore()
 const account = useWebAccountStore()
 const terms = useMv3dTerms()
-const { outfits } = useSavedOutfits()
+const { chosen } = useWornOutfits()
 const settings = useMv3dSettings()
 const HIDE_CHROME_MS = 2800
 /** While playing the player hears from the page this often; in between it runs on by itself. */
@@ -96,6 +96,13 @@ const switching = ref(false)
 /** What the original quality still has to download; 0 when there is nothing more to get. */
 const extraBytes = ref(0)
 
+// What is not out yet stays out of the picture, whatever the spoiler setting says.
+const staging = computed(() => ({
+  recast: castOf(library.get(MV3D_CAST), props.track.musicId),
+  outfits: outfitsFor(chosen.value, (outfit) => outfit.publishedAt <= Date.now() || account.spoiler3d),
+}))
+let sent = staging.value
+
 function load(next: Mv3dQuality) {
   progress.value = '正在准备…'
   fraction.value = 0
@@ -103,10 +110,9 @@ function load(next: Mv3dQuality) {
     type: 'load',
     id: props.track.musicId,
     quality: next,
-    recast: castOf(library.get(MV3D_CAST), props.track.musicId),
-    // What is not out yet stays out of the picture, whatever the spoiler setting says.
-    outfits: outfitsFor(picksOf(library.get(MV3D_OUTFITS)), outfits.value, MV3D_ROLES, (outfit) => outfit.publishedAt <= Date.now() || account.spoiler3d),
+    ...staging.value,
   })
+  sent = staging.value
 }
 
 function onMessage(event: MessageEvent<Mv3dMessage>) {
@@ -156,11 +162,15 @@ const castOpen = computed(() => panel.value === 'cast')
 function togglePanel(name: 'cast' | 'settings') {
   panel.value = panel.value === name ? null : name
 }
-function applyCast() {
+/** Performers and clothes are chosen elsewhere, maybe in another tab: the picture follows, one change at a time. */
+watch([staging, switching, phase], () => {
+  if (phase.value !== 'ready' || switching.value) return
+  const look = ({ recast, outfits }: typeof sent) => stagedLook(cast.value, recast, outfits)
+  if (look(staging.value) === look(sent)) return
   switching.value = true
   load(quality.value)
   trackEvent('mv-3d-cast')
-}
+})
 
 const frameKey = ref(0)
 function retry() {
@@ -312,6 +322,11 @@ function wake() {
 }
 watch([playing, full, panel], wake)
 
+/** A finger keeps the controls while it is on them; whether a tap brings them back is up to the tap. */
+function onPointerMove(event: PointerEvent) {
+  if (event.pointerType === 'mouse' || chromeShown.value) wake()
+}
+
 /** How far the controls reach into the picture in full screen: the lyrics keep clear of them. */
 const body = ref<HTMLElement>()
 const frame = ref<HTMLElement>()
@@ -335,7 +350,7 @@ watch([full, chromeShown, turned], () => { void nextTick(measureLift) })
 /** Click plays or pauses, double click toggles full screen; in full screen a tap shows or hides the controls. */
 function onStageClick() {
   if (full.value && lastPointer !== 'mouse') {
-    if (chromeShown.value && playing.value) {
+    if (chromeShown.value) {
       clearTimeout(hideTimer)
       chromeShown.value = false
     } else {
@@ -412,7 +427,7 @@ onBeforeUnmount(() => {
     role="region"
     aria-label="3D MV"
     @keydown="onKeydown"
-    @pointermove="wake"
+    @pointermove="onPointerMove"
   >
     <!-- What turns on a phone: the browser does not let the element in full screen be turned itself. -->
     <div ref="body" class="mv3-body">
@@ -465,7 +480,7 @@ onBeforeUnmount(() => {
           <p v-if="settings.fps && phase === 'ready'" class="mv3-badge mv3-fps">{{ resolutionLabel }} · {{ fps ?? '--' }} FPS</p>
 
           <Transition name="mv3-fade">
-            <button v-if="phase === 'ready' && !playing" class="mv3-bigplay" aria-label="播放" @click.stop="togglePlay">
+            <button v-if="phase === 'ready' && !playing && (!full || chromeShown)" class="mv3-bigplay" aria-label="播放" @click.stop="togglePlay">
               <Play class="ml-1 h-8 w-8" fill="currentColor" />
             </button>
           </Transition>
@@ -484,7 +499,6 @@ onBeforeUnmount(() => {
         :unfilled="unfilled"
         :undressed="undressed"
         :busy="switching"
-        @apply="applyCast"
       />
       <section v-if="panel === 'settings'" class="mv3-panel mv3-settings" aria-label="画面设置">
         <div class="mv3-setting">

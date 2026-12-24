@@ -6,15 +6,16 @@ import ts from 'typescript'
 const cache = {}
 function load(name) {
   if (cache[name]) return cache[name]
-  const source = readFileSync(new URL(`../src/utils/${name}.ts`, import.meta.url), 'utf8')
+  const source = readFileSync(new URL(name.includes('/') ? `../src/${name}.ts` : `../src/utils/${name}.ts`, import.meta.url), 'utf8')
   const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
   const exports = cache[name] = {}
-  new Function('exports', 'require', compiled)(exports, (path) => load(path.replace('@/utils/', '')))
+  new Function('exports', 'require', compiled)(exports, (path) => load(path.replace('@/utils/', '').replace('@/', '')))
   return exports
 }
 const { cleanItems, mergeItems, mergePositions, unsent, writesOf, dropOldRemovals, STORY_POSITIONS } = load('library')
 const { describeOutfit, cleanOutfit, sameChoice } = load('savedOutfits')
-const { castOf, withCast, picksOf, outfitsFor, MV3D_ROLES } = load('mv3dCast')
+const { castOf, withCast, outfitsFor, stagedLook, MV3D_ROLES } = load('mv3dCast')
+const { defaultOutfitOf } = load('data/defaultOutfits')
 const { withTracks, withoutTrack, cleanPlaylist, entryOf } = load('playlists')
 
 test('the later edit wins, a removal included', () => {
@@ -103,11 +104,28 @@ test('who performs is kept per song, outfits per character', () => {
   stored = withCast(stored, 75, [{ from: ichika, to: miku }]); assert.equal(withCast(withCast(stored, 74, []), 75, []), null)
   assert.deepEqual(castOf({ 74: { nonsense: 5, '17:school_refusal': 'x' } }, 74), []); assert.deepEqual(castOf('?', 1), [])
 
-  const mikuOutfit = { ...describeOutfit(choice(), rows), id: 'a', name: 'n' }
+  const mikuOutfit = { ...describeOutfit(choice(), rows), name: 'n' }
   assert.equal(MV3D_ROLES.length, 56)
-  const all = outfitsFor(picksOf({ 21: 'a', 22: 'a', 17: 'gone', x: 'a' }), [mikuOutfit], MV3D_ROLES, () => true)
-  assert.equal(all.length, 6); assert.deepEqual(all[0], { characterId: 21, unit: 'piapro', ...mikuOutfit.models })
-  assert.deepEqual(outfitsFor({ 21: 'a' }, [mikuOutfit], MV3D_ROLES, (outfit) => outfit.publishedAt <= 80), [])
+  const all = outfitsFor(new Map([[21, mikuOutfit]]), () => true), of = (list, { characterId, unit }) => list.find((outfit) => outfit.characterId === characterId && outfit.unit === unit)
+  // Everybody has something on: the outfit put together for them, or their default one.
+  assert.equal(all.length, 56); assert.ok(all.every((outfit) => outfit.body.asset && outfit.face.asset))
+  assert.equal(all.filter((outfit) => outfit.body.asset === mikuOutfit.models.body.asset).length, 6)
+  assert.deepEqual(of(all, kanade), { ...kanade, ...defaultOutfitOf(17).models })
+  const plain = outfitsFor(new Map([[21, mikuOutfit]]), (outfit) => outfit.publishedAt <= 80)
+  assert.deepEqual(of(plain, miku), { ...miku, ...defaultOutfitOf(21, 'school_refusal').models })
+
+  // Only what shows in this song counts as a change.
+  assert.equal(stagedLook([kanade], [], all), stagedLook([kanade], [], plain))
+  assert.notEqual(stagedLook([miku], [], all), stagedLook([miku], [], plain))
+  assert.notEqual(stagedLook([kanade], [{ from: kanade, to: miku }], all), stagedLook([kanade], [], all))
+})
+
+test('every character has a default outfit', () => {
+  for (const { characterId, unit } of MV3D_ROLES) {
+    const outfit = defaultOutfitOf(characterId, unit)
+    assert.equal(outfit.characterId, characterId); assert.deepEqual(cleanOutfit(JSON.parse(JSON.stringify(outfit))), outfit)
+  }
+  assert.equal(defaultOutfitOf(21, 'idol').unit, 'idol'); assert.equal(defaultOutfitOf(22, 'idol').unit, 'piapro')
 })
 
 test('playlists keep each recording once', () => {

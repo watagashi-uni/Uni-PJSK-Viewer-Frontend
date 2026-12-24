@@ -20,7 +20,10 @@ export interface SavedOutfit extends OutfitRole {
   hair: number
   /** The body is another character's. */
   bodyFrom?: OutfitRole
+  /** Pictures of the body, the head and the hair. */
   thumb: string
+  headThumb?: string
+  hairThumb?: string
   models: OutfitModels
   /** When the last of its parts came out. */
   publishedAt: number
@@ -67,7 +70,8 @@ export function describeOutfit(choice: OutfitChoice, rows: OutfitRows, bodyRows:
       : null
   }
   const costume = bodyRows.costume3ds.find((row) => row.id === choice.body)
-  const parts = [costume, ...[choice.head, choice.hair].map((id) => rows.costume3ds.find((row) => row.id === id))]
+  const [headCostume, hairCostume] = [choice.head, choice.hair].map((id) => rows.costume3ds.find((row) => row.id === id))
+  const parts = [costume, headCostume, hairCostume]
   return {
     characterId: choice.characterId,
     unit: choice.unit,
@@ -76,11 +80,16 @@ export function describeOutfit(choice: OutfitChoice, rows: OutfitRows, bodyRows:
     hair: choice.hair,
     ...(choice.bodyFrom ? { bodyFrom: choice.bodyFrom } : {}),
     thumb: costume?.assetbundleName ?? '',
+    headThumb: headCostume?.assetbundleName ?? '',
+    hairThumb: hairCostume?.assetbundleName ?? '',
     models,
     publishedAt: Math.max(0, ...parts.map((row) => row?.publishedAt ?? row?.archivePublishedAt ?? 0)),
     costumeName: [costume?.name, ['オリジナル', 'ノーマル'].includes(costume?.colorName ?? '') ? '' : costume?.colorName].filter(Boolean).join(' '),
   }
 }
+
+/** The pictures of an outfit: body, head, hair. */
+export const outfitThumbs = (outfit: SavedOutfit) => [outfit.thumb, outfit.headThumb ?? '', outfit.hairThumb ?? '']
 
 export function sameChoice(a: OutfitChoice, b: OutfitChoice): boolean {
   return a.characterId === b.characterId && a.unit === b.unit && a.body === b.body && a.head === b.head && a.hair === b.hair
@@ -119,6 +128,8 @@ export function cleanOutfit(value: unknown): SavedOutfit | null {
     hair: outfit.hair,
     ...(outfit.bodyFrom ? { bodyFrom: { characterId: outfit.bodyFrom.characterId, unit: outfit.bodyFrom.unit } } : {}),
     thumb: isName(outfit.thumb) ? outfit.thumb : '',
+    ...(isName(outfit.headThumb) ? { headThumb: outfit.headThumb } : {}),
+    ...(isName(outfit.hairThumb) ? { hairThumb: outfit.hairThumb } : {}),
     models: { body, face, head },
     publishedAt: Number(outfit.publishedAt) || 0,
   }

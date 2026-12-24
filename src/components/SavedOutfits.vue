@@ -6,12 +6,13 @@ import { useSavedOutfits, type SavedOutfitEntry } from '@/composables/useSavedOu
 import { useSettingsStore } from '@/stores/settings'
 import { characterIconUrl } from '@/utils/units'
 
-/** The outfits saved from the 3D preview; picking one opens it in the free-mix page. */
+/** The outfits saved from the 3D preview; picking one puts it on its character in the free-mix page. */
+const props = defineProps<{ characterId?: number }>()
 const emit = defineEmits<{ open: [outfit: SavedOutfitEntry] }>()
 const settings = useSettingsStore()
 const { outfits, rename, remove } = useSavedOutfits()
 /** Follows the page around it: nothing unreleased is shown while spoilers are off. */
-const shown = computed(() => outfits.value.filter((outfit) => settings.showSpoilers || outfit.publishedAt <= Date.now()))
+const shown = computed(() => outfits.value.filter((outfit) => (settings.showSpoilers || outfit.publishedAt <= Date.now()) && (!props.characterId || outfit.characterId === props.characterId)))
 
 function askName(outfit: SavedOutfitEntry) {
   const name = prompt('衣装名称', outfit.name)
@@ -28,7 +29,7 @@ function askRemove(outfit: SavedOutfitEntry) {
       <h2 class="flex items-center gap-2 text-sm font-bold text-base-content/65"><Shirt class="h-4 w-4" /> 保存的衣装 <span class="badge badge-ghost badge-sm">{{ shown.length }}</span></h2>
       <ul class="grid max-h-80 grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2 overflow-y-auto">
         <li v-for="outfit in shown" :key="outfit.id" class="min-w-0 rounded-lg border border-base-300 bg-base-100 p-1.5">
-          <button type="button" class="block w-full cursor-pointer text-left" :title="`打开「${outfit.name}」`" @click="emit('open', outfit)">
+          <button type="button" class="block w-full cursor-pointer text-left" :title="`换上「${outfit.name}」`" @click="emit('open', outfit)">
             <span class="relative block">
               <CostumeThumb :assetbundle-name="outfit.thumb" class="aspect-square w-full rounded-md bg-base-200 p-0.5" />
               <img :src="characterIconUrl(outfit.characterId)" alt="" class="absolute -bottom-1 -right-1 h-7 w-7 rounded-full ring-2 ring-base-100" />
