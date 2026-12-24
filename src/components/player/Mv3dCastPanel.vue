@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Loader2, Undo2 } from 'lucide-vue-next'
 import CostumeThumb from '@/components/CostumeThumb.vue'
-import { useCharacterName } from '@/composables/useCharacterName'
+import { useRoleName } from '@/composables/useRoleName'
 import { useWornOutfits } from '@/composables/useWornOutfits'
 import { useLibraryStore } from '@/stores/library'
-import { useMasterStore } from '@/stores/master'
 import { useWebAccountStore } from '@/stores/webAccount'
-import { castOf, MV3D_CAST, MV3D_ROLES, roleKey, roleOf, sameRole, withCast } from '@/utils/mv3dCast'
+import { castOf, MV3D_CAST, MV3D_ROLES, roleKey, roleOf, sameRole, withCast, type Mv3dSolo } from '@/utils/mv3dCast'
 import { outfitThumbs, type OutfitRole } from '@/utils/savedOutfits'
-import { characterIconUrl, getUnit, UNITS } from '@/utils/units'
+import { characterIconUrl, UNITS } from '@/utils/units'
 
 /** Who takes each place of a 3D MV, which waits to be applied, and what they wear, which is chosen in the free-mix page. */
 const props = defineProps<{
@@ -20,23 +19,17 @@ const props = defineProps<{
   unfilled: OutfitRole[]
   undressed: OutfitRole[]
   busy: boolean
+  /** Who can be alone on stage, and the one who sings this rendition alone. */
+  leads: OutfitRole[]
+  singer: OutfitRole | null
 }>()
+const solo = defineModel<Mv3dSolo | null>('solo', { required: true })
 
 const library = useLibraryStore()
 const account = useWebAccountStore()
-const master = useMasterStore()
 const { wornBy } = useWornOutfits()
-const { characterName } = useCharacterName()
+const nameOf = useRoleName()
 
-const characters = ref<{ id: number; firstName?: string; givenName: string }[]>([])
-onMounted(async () => {
-  characters.value = await master.getMaster<{ id: number; firstName?: string; givenName: string }>('gameCharacters').catch(() => [])
-})
-
-function nameOf(role: OutfitRole): string {
-  const name = characterName(characters.value.find((row) => row.id === role.characterId)) || `角色 ${role.characterId}`
-  return role.characterId > 20 && role.unit !== 'piapro' ? `${name}（${getUnit(role.unit)?.short ?? role.unit}）` : name
-}
 const groups = UNITS.map((unit) => ({ label: unit.label, roles: MV3D_ROLES.filter((role) => role.unit === unit.value) }))
 
 /** Original role → who takes the place. */
@@ -60,6 +53,15 @@ function apply() {
   library.put(MV3D_CAST, withCast(library.get(MV3D_CAST), props.musicId, recast))
 }
 
+/** Named after who takes the place now, not after who is asked for in the list below. */
+const standIn = (role: OutfitRole) => roleOf(stored.value[roleKey(role)] ?? '') ?? role
+const stages = computed<{ key: string; label: string; solo: Mv3dSolo | null }[]>(() => [
+  { key: 'all', label: '全员', solo: null },
+  ...(props.singer ? [{ key: 'closeUp', label: `${nameOf(standIn(props.singer))}独唱`, solo: { ...props.singer, closeUp: true } }] : []),
+  ...props.leads.map((role) => ({ key: roleKey(role), label: nameOf(standIn(role)), solo: { ...role, closeUp: false } })),
+])
+const stage = computed(() => (!solo.value ? 'all' : solo.value.closeUp ? 'closeUp' : roleKey(solo.value)))
+
 function reset() {
   draft.value = Object.fromEntries(props.cast.map((role) => [roleKey(role), roleKey(role)]))
   apply()
@@ -68,6 +70,13 @@ function reset() {
 
 <template>
   <section class="cast" aria-label="角色和衣装">
+    <div v-if="leads.length > 1 || singer" class="cast-stage">
+      <span class="cast-label">谁上台</span>
+      <div class="cast-stages" role="group" aria-label="谁上台">
+        <button v-for="item in stages" :key="item.key" class="cast-button" :class="{ 'cast-button--main': stage === item.key }" :aria-pressed="stage === item.key" :disabled="busy && stage !== item.key" @click="solo = item.solo">{{ item.label }}</button>
+      </div>
+      <p v-if="solo" class="cast-hint">{{ solo.closeUp ? '台上只留这一位，镜头没拍到人时改拍特写。' : '台上只留这一位，跟着原镜头换站位。' }}</p>
+    </div>
     <ul class="cast-list">
       <li v-for="row in rows" :key="row.key" class="cast-row">
         <img class="cast-icon" :src="characterIconUrl(row.role.characterId)" alt="" />
@@ -108,6 +117,25 @@ function reset() {
   background: rgb(24 26 32);
   color: #fff;
   font-size: 0.8125rem;
+}
+
+.cast-stage {
+  flex-shrink: 0;
+  margin-bottom: 0.75rem;
+}
+
+.cast-stages {
+  display: flex;
+  overflow-x: auto;
+  gap: 0.375rem;
+}
+
+.cast-stages .cast-button {
+  flex-shrink: 0;
+}
+
+.cast-stage .cast-hint {
+  margin-top: 0.375rem;
 }
 
 .cast-list {

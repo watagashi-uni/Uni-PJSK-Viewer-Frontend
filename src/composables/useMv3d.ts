@@ -68,10 +68,12 @@ export function takeRememberedMv3d(musicId: number): boolean {
   }
 }
 
-export type Mv3dCamera = 'original' | 'front' | 'top'
+export type Mv3dCamera = 'original' | 'follow' | 'free' | 'front' | 'top'
 export type Mv3dQuality = 'light' | 'full'
 export const MV3D_CAMERAS: { value: Mv3dCamera; label: string }[] = [
   { value: 'original', label: '原镜头' },
+  { value: 'follow', label: '跟随' },
+  { value: 'free', label: '自由' },
   { value: 'front', label: '正面' },
   { value: 'top', label: '俯视' },
 ]
@@ -87,18 +89,19 @@ export const MV3D_RESOLUTIONS: { value: Mv3dHeight; label: string }[] = [
   ...(touch ? [] : [{ value: 2160 as const, label: '4K' }]),
 ]
 
-/** `uncapped`: as many frames as the screen shows, instead of 60 at most. */
-export interface Mv3dSettings { height: Mv3dHeight; uncapped: boolean; fps: boolean; lyrics: boolean }
+/** `uncapped`: as many frames as the screen shows, instead of 60 at most. `another`: play the song's Another Cut, if it has one. */
+export interface Mv3dSettings { height: Mv3dHeight; uncapped: boolean; fps: boolean; lyrics: boolean; another: boolean }
 const SETTINGS_KEY = 'mv3dSettings'
 
 function readSettings(): Mv3dSettings {
-  const value: Mv3dSettings = { height: touch ? 720 : 1080, uncapped: true, fps: false, lyrics: false }
+  const value: Mv3dSettings = { height: touch ? 720 : 1080, uncapped: true, fps: false, lyrics: false, another: false }
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<Mv3dSettings> | null
     if (MV3D_RESOLUTIONS.some((item) => item.value === saved?.height)) value.height = saved!.height!
     if (typeof saved?.uncapped === 'boolean') value.uncapped = saved.uncapped
     if (typeof saved?.fps === 'boolean') value.fps = saved.fps
     if (typeof saved?.lyrics === 'boolean') value.lyrics = saved.lyrics
+    if (typeof saved?.another === 'boolean') value.another = saved.another
   } catch { /* Unreadable: the defaults. */ }
   return value
 }
@@ -126,6 +129,10 @@ export type Mv3dMessage =
     from: '3dmv'; type: 'loaded'; id: number; duration: number; quality: Mv3dQuality; extraBytes: number
     /** The song's own performers; the places nobody else could take; the performers who could not be given their outfit. */
     cast?: OutfitRole[]; unfilled?: OutfitRole[]; undressed?: OutfitRole[]
+    /** Who can be followed or left alone on stage: none where the performers take turns. */
+    leads?: OutfitRole[]
+    /** The song has an Another Cut. */
+    another?: boolean
   }
   /** Once a second, when asked for. */
   | { from: '3dmv'; type: 'stats'; fps: number }

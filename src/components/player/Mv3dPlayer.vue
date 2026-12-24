@@ -1,22 +1,25 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Captions, Loader2, LogIn, Maximize, Minimize, Pause, PictureInPicture2, Play, RotateCw, SlidersHorizontal, Sparkles, UsersRound } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { Captions, Clapperboard, LocateFixed, Loader2, LogIn, Maximize, Minimize, Pause, PictureInPicture2, Play, RotateCw, SlidersHorizontal, Sparkles, UsersRound } from 'lucide-vue-next'
 import {
   megabytes, MV3D_CAMERAS, MV3D_PLAYER_URL, MV3D_RESOLUTIONS, rememberMv3d, useMv3dSettings,
   type Mv3dCamera, type Mv3dHeight, type Mv3dMessage, type Mv3dQuality,
 } from '@/composables/useMv3d'
+import { useMv3dSteering, type Mv3dSteer } from '@/composables/useMv3dSteering'
 import { useMv3dTerms } from '@/composables/useMv3dTerms'
 import { SUBTITLE_EXTRAS, SUBTITLE_SIZES, useMvSettings } from '@/composables/useMvSettings'
+import { useRoleName } from '@/composables/useRoleName'
 import { useWornOutfits } from '@/composables/useWornOutfits'
 import { useVocalLyrics } from '@/composables/useVocalLyrics'
 import { useLibraryStore } from '@/stores/library'
 import { usePlayerStore } from '@/stores/player'
 import { useWebAccountStore } from '@/stores/webAccount'
 import { trackEvent } from '@/utils/analytics'
-import { castOf, MV3D_CAST, outfitsFor, stagedLook, type Mv3dOutfit, type Mv3dRecast } from '@/utils/mv3dCast'
+import { castOf, MV3D_CAST, outfitsFor, roleKey, sameRole, soloSinger, stagedLook, type Mv3dOutfit, type Mv3dRecast, type Mv3dSolo } from '@/utils/mv3dCast'
 import type { SubtitleExtra } from '@/utils/musicVideos'
 import type { PlayerTrackInfo } from '@/utils/playerTracks'
 import type { OutfitRole } from '@/utils/savedOutfits'
+import { characterIconUrl } from '@/utils/units'
 import Mv3dCastPanel from '@/components/player/Mv3dCastPanel.vue'
 import MvSubtitles from '@/components/player/MvSubtitles.vue'
 import PlayerScrubber from '@/components/player/PlayerScrubber.vue'
@@ -47,6 +50,7 @@ const HIDE_CHROME_MS = 2800
 /** While playing the player hears from the page this often; in between it runs on by itself. */
 const SYNC_MS = 200
 const NARROW_PX = 560
+const nameOf = useRoleName()
 
 const root = ref<HTMLElement>()
 const iframe = ref<HTMLIFrameElement>()
@@ -61,9 +65,10 @@ function togglePlay() {
 // ----- talking to the player -----
 
 type HostMessage =
-  | { type: 'load'; id: number; quality: Mv3dQuality; recast: Mv3dRecast[]; outfits: Mv3dOutfit[] }
+  | { type: 'load'; id: number; quality: Mv3dQuality; recast: Mv3dRecast[]; outfits: Mv3dOutfit[]; solo: Mv3dSolo | null }
   | { type: 'sync'; time: number; playing: boolean; sentAt: number }
-  | { type: 'view'; camera: Mv3dCamera; inset: boolean }
+  | { type: 'view'; camera: Mv3dCamera; inset: boolean; target: OutfitRole | null; another: boolean }
+  | ({ type: 'steer' } & Mv3dSteer)
   | { type: 'render'; height: Mv3dHeight; stats: boolean; uncapped: boolean }
   | { type: 'tick'; at: number }
 
@@ -98,7 +103,9 @@ const switching = ref(false)
 const extraBytes = ref(0)
 
 // What is not out yet stays out of the picture, whatever the spoiler setting says.
+const solo = shallowRef<Mv3dSolo | null>(null)
 const staging = computed(() => ({
+  solo: solo.value,
   recast: castOf(library.get(MV3D_CAST), props.track.musicId),
   outfits: outfitsFor(chosen.value, (outfit) => outfit.publishedAt <= Date.now() || account.spoiler3d),
 }))
@@ -128,7 +135,7 @@ function onMessage(event: MessageEvent<Mv3dMessage>) {
   if (event.source !== iframe.value?.contentWindow || event.origin !== origin || message?.from !== '3dmv') return
   if (message.type === 'ready') {
     sendRender()
-    send({ type: 'view', camera: camera.value, inset: inset.value })
+    sendView()
     sync()
     load(quality.value)
   } else if (message.type === 'login') {
@@ -149,6 +156,9 @@ function onMessage(event: MessageEvent<Mv3dMessage>) {
     quality.value = message.quality
     extraBytes.value = message.extraBytes
     cast.value = message.cast ?? []
+    leads.value = message.leads ?? []
+    hasAnother.value = message.another ?? false
+    if (camera.value === 'follow' && !canFollow.value) camera.value = 'original'
     unfilled.value = message.unfilled ?? []
     undressed.value = message.undressed ?? []
     sync()
@@ -164,6 +174,12 @@ function onMessage(event: MessageEvent<Mv3dMessage>) {
 // ----- who performs, and in what -----
 
 const cast = ref<OutfitRole[]>([])
+/** Who can be followed or left alone on stage. */
+const leads = shallowRef<OutfitRole[]>([])
+const hasAnother = ref(false)
+const singer = computed(() => soloSinger(leads.value, props.track.singers))
+// Another rendition, sung by someone else.
+watch(singer, (value) => { if (solo.value?.closeUp && !(value && sameRole(value, solo.value))) solo.value = null })
 const unfilled = ref<OutfitRole[]>([])
 const undressed = ref<OutfitRole[]>([])
 /** One at a time, in the same place. */
@@ -176,10 +192,12 @@ function togglePanel(name: 'cast' | 'settings') {
 watch([staging, switching, phase], () => {
   if (phase.value !== 'ready' || switching.value) return
   const look = ({ recast, outfits }: typeof sent) => stagedLook(cast.value, recast, outfits)
-  if (look(staging.value) === look(sent)) return
+  const alone = staging.value.solo !== sent.solo
+  if (!alone && look(staging.value) === look(sent)) return
   switching.value = true
+  if (alone) trackEvent('mv-3d-solo', { kind: !solo.value ? 'all' : solo.value.closeUp ? 'solo' : 'single' })
+  else trackEvent('mv-3d-cast')
   load(quality.value)
-  trackEvent('mv-3d-cast')
 })
 
 const frameKey = ref(0)
@@ -214,7 +232,33 @@ const qualityTitle = computed(() => (quality.value === 'full' ? '换回标准画
 
 const camera = ref<Mv3dCamera>('original')
 const inset = ref(false)
-watch([camera, inset], () => send({ type: 'view', camera: camera.value, inset: inset.value }))
+/** Who is followed; the first one until somebody is chosen. */
+const followed = shallowRef<OutfitRole | null>(null)
+const target = computed(() => leads.value.find((role) => followed.value && sameRole(role, followed.value)) ?? leads.value[0] ?? null)
+/** Alone on stage they are what the original camera shows anyway. */
+const canFollow = computed(() => leads.value.length > 0 && !solo.value)
+const cameras = computed(() => MV3D_CAMERAS.filter(({ value }) => value !== 'follow' || leads.value.length > 0))
+const performerOf = (role: OutfitRole) => staging.value.recast.find(({ from }) => sameRole(from, role))?.to ?? role
+watch(solo, (value) => { if (value && camera.value === 'follow') camera.value = 'original' })
+
+function sendView() {
+  send({ type: 'view', camera: camera.value, inset: inset.value, target: target.value, another: settings.another })
+}
+watch([camera, inset, target, () => settings.another], sendView)
+function setCamera(value: Mv3dCamera) {
+  if (camera.value === value) return
+  camera.value = value
+  trackEvent('mv-3d-camera', { camera: value })
+}
+function toggleAnother() {
+  settings.another = !settings.another
+  if (settings.another) trackEvent('mv-3d-another')
+}
+const steering = useMv3dSteering({
+  active: () => phase.value === 'ready' && camera.value === 'free',
+  turned: () => turned.value,
+  send: (steer) => send({ type: 'steer', ...steer }),
+})
 
 // ----- how it is drawn -----
 
@@ -356,9 +400,12 @@ const body = ref<HTMLElement>()
 const frame = ref<HTMLElement>()
 const bar = ref<HTMLElement>()
 const lift = ref(0)
+/** The panels stand on the controls, which may take more than one line. */
+const barHeight = ref(0)
 /** The top of the controls is only a shade. */
 const BAR_SHADE_PX = 24
 function measureLift() {
+  barHeight.value = bar.value?.offsetHeight ?? 0
   if (!full.value || !chromeShown.value || !frame.value || !bar.value) {
     lift.value = 0
     return
@@ -371,8 +418,19 @@ function measureLift() {
 }
 watch([full, chromeShown, turned], () => { void nextTick(measureLift) })
 
+/** Keys let go of elsewhere are not heard here. */
+function onFocusout(event: FocusEvent) {
+  if (!root.value?.contains(event.relatedTarget as Node | null)) steering.releaseKeys()
+}
+
+function onStagePointerdown(event: PointerEvent) {
+  lastPointer = event.pointerType
+  steering.onPointerdown(event)
+}
+
 /** Click plays or pauses, double click toggles full screen; in full screen a tap shows or hides the controls. */
 function onStageClick() {
+  if (steering.dragged()) return
   if (full.value && lastPointer !== 'mouse') {
     if (chromeShown.value) {
       clearTimeout(hideTimer)
@@ -391,7 +449,7 @@ function onStageClick() {
 }
 
 function onStageDoubleClick() {
-  if (lastPointer !== 'mouse') return
+  if (lastPointer !== 'mouse' || steering.dragged()) return
   clearTimeout(clickTimer)
   void toggleFullscreen()
 }
@@ -400,7 +458,8 @@ function onKeydown(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null
   const plain = !event.ctrlKey && !event.metaKey && !event.altKey
   wake()
-  if (event.key === 'Escape' && expanded.value) {
+  if (!target?.closest('input, select') && steering.onKey(event, true)) event.preventDefault()
+  else if (event.key === 'Escape' && expanded.value) {
     expanded.value = false
     event.stopPropagation()
   } else if ((event.key === ' ' || event.key === 'k') && plain && !target?.closest('button, input')) {
@@ -450,11 +509,24 @@ onBeforeUnmount(() => {
     role="region"
     aria-label="3D MV"
     @keydown="onKeydown"
+    @keyup="steering.onKey($event, false)"
+    @focusout="onFocusout"
     @pointermove="onPointerMove"
   >
     <!-- What turns on a phone: the browser does not let the element in full screen be turned itself. -->
-    <div ref="body" class="mv3-body">
-      <div class="mv3-stage" @pointerdown="lastPointer = $event.pointerType" @click="onStageClick" @dblclick="onStageDoubleClick">
+    <div ref="body" class="mv3-body" :style="{ '--bar-height': `${barHeight}px` }">
+      <div
+        class="mv3-stage"
+        :class="{ 'mv3-stage--free': camera === 'free' }"
+        @pointerdown="onStagePointerdown"
+        @pointermove="steering.onPointermove"
+        @pointerup="steering.onPointerup"
+        @pointercancel="steering.onPointerup"
+        @wheel="steering.onWheel"
+        @contextmenu="camera === 'free' && $event.preventDefault()"
+        @click="onStageClick"
+        @dblclick="onStageDoubleClick"
+      >
         <div ref="frame" class="mv3-frame">
           <iframe
             ref="iframe"
@@ -516,7 +588,10 @@ onBeforeUnmount(() => {
 
       <Mv3dCastPanel
         v-if="castOpen && cast.length"
+        v-model:solo="solo"
         class="mv3-panel"
+        :leads="leads"
+        :singer="singer"
         :music-id="track.musicId"
         :cast="cast"
         :unfilled="unfilled"
@@ -593,12 +668,13 @@ onBeforeUnmount(() => {
             </button>
             <div class="mv3-tabs" role="group" aria-label="机位">
               <button
-                v-for="item in MV3D_CAMERAS"
+                v-for="item in cameras"
                 :key="item.value"
                 class="mv3-tab"
                 :class="{ on: camera === item.value }"
                 :aria-pressed="camera === item.value"
-                @click="camera = item.value"
+                :disabled="item.value === 'follow' && !canFollow"
+                @click="setCamera(item.value)"
               >
                 {{ item.label }}
               </button>
@@ -611,6 +687,24 @@ onBeforeUnmount(() => {
             <Minimize v-if="full" class="h-5 w-5" />
             <Maximize v-else class="h-5 w-5" />
           </button>
+        </div>
+        <div v-if="camera === 'follow' && canFollow" class="mv3-aim" role="group" aria-label="跟随谁">
+          <button
+            v-for="role in leads"
+            :key="roleKey(role)"
+            class="mv3-face"
+            :class="{ on: target && sameRole(role, target) }"
+            :aria-pressed="!!target && sameRole(role, target)"
+            :aria-label="nameOf(performerOf(role))"
+            :title="nameOf(performerOf(role))"
+            @click="followed = role"
+          >
+            <img :src="characterIconUrl(performerOf(role).characterId)" alt="" />
+          </button>
+        </div>
+        <div v-else-if="camera === 'free'" class="mv3-aim">
+          <button class="mv3-option" title="回到原镜头现在的位置" @click="send({ type: 'steer', reset: true })"><LocateFixed class="h-4 w-4" /> 复位</button>
+          <p class="mv3-hint">{{ touch ? '单指转镜头，双指平移，捏合前后移动' : '拖动转镜头，右键拖动平移，滚轮前后；WASD 移动，Q、E 升降，Shift 加速' }}</p>
         </div>
         <!-- Every option says what it does; what is rarely wanted sits apart, away from the rest. -->
         <div class="mv3-options">
@@ -628,7 +722,18 @@ onBeforeUnmount(() => {
           <button class="mv3-option" :class="{ on: settings.lyrics }" :aria-pressed="settings.lyrics" :title="settings.lyrics ? note || '关闭歌词' : '在画面下方显示歌词'" @click="toggleLyrics">
             <Captions class="h-4 w-4" /> 歌词<small v-if="lyricsNote" role="status">{{ lyricsNote }}</small>
           </button>
-          <button v-if="cast.length" class="mv3-option" :class="{ on: castOpen }" :aria-expanded="castOpen" title="换出场角色和他们的衣装" @click="togglePanel('cast')">
+          <button
+            v-if="hasAnother"
+            class="mv3-option"
+            :class="{ on: settings.another && camera === 'original' }"
+            :disabled="camera !== 'original'"
+            :aria-pressed="settings.another"
+            title="在原镜头里插播这首歌的另一段演出"
+            @click="toggleAnother"
+          >
+            <Clapperboard class="h-4 w-4" /> Another Cut
+          </button>
+          <button v-if="cast.length" class="mv3-option" :class="{ on: castOpen || !!solo }" :aria-expanded="castOpen" :title="leads.length > 1 || singer ? '换出场角色和衣装，或只留一个人在台上' : '换出场角色和他们的衣装'" @click="togglePanel('cast')">
             <UsersRound class="h-4 w-4" /> 角色衣装
           </button>
           <button class="mv3-option" :class="{ on: panel === 'settings' }" :aria-expanded="panel === 'settings'" title="分辨率、帧率显示和歌词样式" @click="togglePanel('settings')">
@@ -682,6 +787,17 @@ onBeforeUnmount(() => {
   aspect-ratio: 16 / 9;
   overflow: hidden;
   background: #000;
+}
+
+/* A finger on the picture turns the camera instead of scrolling the page. */
+.mv3-stage--free {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.mv3-stage--free:active {
+  cursor: grabbing;
 }
 
 /* Clicks stay with the page, so its shortcuts keep working. */
@@ -867,8 +983,14 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
+.mv3--narrow .mv3-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
 .mv3--narrow .mv3-tab {
-  padding-inline: 0.5rem;
+  flex-shrink: 0;
+  padding-inline: 0.4rem;
 }
 
 .mv3-tab:hover,
@@ -878,6 +1000,44 @@ onBeforeUnmount(() => {
 
 .mv3-tab.on {
   background: rgb(255 255 255 / 0.22);
+}
+
+.mv3-aim {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  overflow-x: auto;
+  padding: 0.25rem 0.25rem 0;
+}
+
+.mv3-aim .mv3-option {
+  flex-shrink: 0;
+}
+
+.mv3-face {
+  width: 2.25rem;
+  height: 2.25rem;
+  flex-shrink: 0;
+  padding: 0.125rem;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+.mv3-face img {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.mv3-face:hover,
+.mv3-face.on {
+  opacity: 1;
+}
+
+.mv3-face.on {
+  border-color: #fff;
 }
 
 .mv3-options {
@@ -1033,9 +1193,9 @@ onBeforeUnmount(() => {
   position: absolute;
   z-index: 3;
   right: calc(1rem + var(--inset-right));
-  bottom: calc(8.75rem + var(--inset-bottom));
+  bottom: var(--bar-height);
   width: min(30rem, calc(100% - 2rem));
-  max-height: calc(100% - 9.5rem);
+  max-height: calc(100% - var(--bar-height) - 0.75rem);
   border-radius: 0.75rem;
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.5);
 }

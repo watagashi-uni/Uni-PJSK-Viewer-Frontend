@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test:costume-preview:browser": "node tests/costume-preview-browser.mjs",
-    "test:player": "node --test tests/player.test.mjs tests/lyrics.test.mjs tests/musicVideos.test.mjs",
+    "test:player": "node --test tests/player.test.mjs tests/lyrics.test.mjs tests/musicVideos.test.mjs tests/mv3d.test.mjs",
     "test:search": "node --test tests/globalSearch.test.mjs",
     "test:accounts": "node --test tests/accountMerge.test.mjs tests/library.test.mjs",
     "test:play-level": "node --test tests/playLevel.test.mjs",

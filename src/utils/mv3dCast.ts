@@ -6,6 +6,8 @@ export const MV3D_CAST = 'mv3d-cast'
 const MAX_SONGS = 200
 
 export interface Mv3dRecast { from: OutfitRole; to: OutfitRole }
+/** Only this one of the song's own performers on stage; `closeUp` for a song sung alone, with close-ups between the shots. */
+export interface Mv3dSolo extends OutfitRole { closeUp: boolean }
 export interface Mv3dOutfit extends OutfitRole, OutfitModels {}
 
 /** "21:school_refusal" */
@@ -62,4 +64,11 @@ export function stagedLook(cast: readonly OutfitRole[], recast: readonly Mv3dRec
     const stand = recast.find(({ from }) => sameRole(from, role))?.to ?? role
     return outfits.find((outfit) => sameRole(outfit, stand)) ?? stand
   }))
+}
+
+/** The one performer who sings this rendition alone, when they are on stage. */
+export function soloSinger(leads: readonly OutfitRole[], singers: readonly { type: string; id: number }[]): OutfitRole | null {
+  const [singer, ...others] = singers
+  if (!singer || others.length || singer.type !== 'game') return null
+  return leads.find((role) => role.characterId === singer.id) ?? null
 }
