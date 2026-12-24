@@ -72,7 +72,7 @@ import { useNotificationStore } from '@/stores/notification'
 import { useTranslationStore } from '@/stores/translations'
 import { useZh } from '@/composables/useZh'
 import PageHeader from '@/components/PageHeader.vue'
-import { Music as MusicIcon, Search, ArrowUpDown, Languages, Trophy, List, LayoutGrid, RefreshCw, Layers, Camera, Loader2, Bell, BellRing, FilterX, SlidersHorizontal, ChevronDown, ListFilter, Play, Shuffle } from 'lucide-vue-next'
+import { Music as MusicIcon, Search, ArrowUpDown, Languages, Trophy, List, LayoutGrid, RefreshCw, Layers, Camera, Loader2, Bell, BellRing, FilterX, SlidersHorizontal, ChevronDown, ListFilter, ListMusic, Play, Shuffle } from 'lucide-vue-next'
 import { toPng } from 'html-to-image'
 import MusicCard from '@/components/MusicCard.vue'
 import PlayLevel from '@/components/PlayLevel.vue'
@@ -87,6 +87,7 @@ import ZhText from '@/components/ZhText.vue'
 import MusicPlayButton from '@/components/player/MusicPlayButton.vue'
 import MusicQueueButton from '@/components/player/MusicQueueButton.vue'
 import { usePlayerStore } from '@/stores/player'
+import { usePlaylistDialog } from '@/composables/usePlaylists'
 
 interface Music {
   id: number
@@ -1048,6 +1049,7 @@ const filteredMusics = computed(() => {
 
 // 播放全部 / 随机播放：把筛选结果（不止当前页）放进全站播放器
 const player = usePlayerStore()
+const playlistDialog = usePlaylistDialog()
 const isQueueingAll = ref(false)
 async function playFiltered(shuffle: boolean) {
   if (isQueueingAll.value) return
@@ -1382,6 +1384,10 @@ watch(totalPages, (pages) => {
       <template #icon><MusicIcon /></template>
       <template #actions>
         <div class="flex flex-wrap items-center gap-1">
+          <button type="button" class="btn btn-ghost btn-sm gap-1" @click="playlistDialog.open()">
+            <ListMusic class="w-4 h-4" />
+            我的歌单
+          </button>
           <a 
             href="https://paratranz.cn/projects/18073" 
             target="_blank" 

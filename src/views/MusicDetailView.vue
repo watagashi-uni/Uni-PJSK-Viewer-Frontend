@@ -15,7 +15,7 @@ import {
   Play, Pause, BarChart2, Eye, Download, ChevronLeft, ChevronDown,
   Disc3, Sparkles, Volume2, VolumeX, SkipBack, SkipForward,
   PlayCircle, Zap, X, FileImage, Loader2, ZoomIn, ZoomOut, Maximize,
-  Activity, CheckCircle2, Clapperboard, LockKeyhole, ExternalLink, ListPlus, ListStart, Maximize2, Check, Info, LetterText
+  Activity, CheckCircle2, Clapperboard, LockKeyhole, ExternalLink, ListMusic, ListPlus, ListStart, Maximize2, Check, Info, LetterText, Box
 } from 'lucide-vue-next'
 import AssetImage from '@/components/AssetImage.vue'
 import MusicLyrics from '@/components/MusicLyrics.vue'
@@ -23,6 +23,11 @@ import PlayerScrubber from '@/components/player/PlayerScrubber.vue'
 import SingerAvatars from '@/components/player/SingerAvatars.vue'
 import MusicQueueButton from '@/components/player/MusicQueueButton.vue'
 import MvPlayer from '@/components/player/MvPlayer.vue'
+import Mv3dPlayer from '@/components/player/Mv3dPlayer.vue'
+import { megabytes, takeRememberedMv3d, useMv3d } from '@/composables/useMv3d'
+import { useMv3dTerms } from '@/composables/useMv3dTerms'
+import { useWebAccountStore } from '@/stores/webAccount'
+import { usePlaylistDialog } from '@/composables/usePlaylists'
 import { loadSongLyrics, lyricsForVocal } from '@/api/lyrics'
 import { usePlayerStore } from '@/stores/player'
 import { useSingerAvatars } from '@/composables/useSingerAvatars'
@@ -388,6 +393,7 @@ async function toggleMv() {
   const track = currentTrack.value
   if (!track) return
   mvShown.value = true
+  mv3dShown.value = false
   // 还没在播放这个版本时先开始播放
   if (!isActiveVocal.value) player.playNow(track)
   await nextTick()
@@ -397,9 +403,54 @@ function playMvVocal() {
   const track = currentTrack.value
   if (track) player.playNow(track)
 }
+// 3D MV：画面由独立的播放器页面绘制，同样跟着全站播放器的音频走；和 2D MV 同时只开一个
+const mv3d = useMv3d()
+const webAccount = useWebAccountStore()
+const mv3dTerms = useMv3dTerms()
+const hasMv3d = computed(() => mv3d.has(musicId.value))
+/** 没上线的歌不提供，跟剧透设置无关 */
+const mv3dReleased = computed(() => !!music.value && (music.value.publishedAt <= Date.now() || webAccount.spoiler3d))
+// 没登录、没绑 QQ 时也显示，点了才提示。Connect Live 的录音和游戏内 3D MV 的时间轴对不上
+const canMv3d = computed(() => hasMv3d.value && mv3dReleased.value && !!currentTrack.value && currentTrack.value.vocalType !== 'connect_live')
+const mv3dShown = ref(false)
+const mv3dAsking = ref(false)
+async function toggleMv3d(quiet = false) {
+  if (mv3dShown.value) {
+    mv3dShown.value = false
+    return
+  }
+  if (mv3dAsking.value) return
+  mv3dAsking.value = true
+  const id = musicId.value
+  await mv3dTerms.open(id, () => { if (id === musicId.value) void showMv3d() }, quiet)
+  mv3dAsking.value = false
+}
+async function showMv3d() {
+  // 看协议期间可能已经换了歌
+  if (!canMv3d.value) return
+  mv3dShown.value = true
+  mvShown.value = false
+  await nextTick()
+  mvSection.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+}
+/** On a phone: one row for up to five, else two. Counts "全屏", shown once the song plays, so that pressing play does not reshuffle them. */
+const actionColumns = computed(() => {
+  const most = 5 + Number(canKtv.value) + Number(canMv3d.value)
+  return most > 5 ? Math.ceil(most / 2) : most - Number(!isActiveSong.value)
+})
+watch(canMv3d, (value) => {
+  if (!value) mv3dShown.value = false
+  // 从登录页回来：接着打开刚才那首的 3D MV；没登录就回来的不再追问
+  else if (!mv3dShown.value && takeRememberedMv3d(musicId.value)) void toggleMv3d(true)
+}, { immediate: true })
 // 换了一首歌，或这个版本没有 MV：收起
-watch(musicId, () => { mvShown.value = false })
+watch(musicId, () => {
+  mvShown.value = false
+  mv3dShown.value = false
+})
 watch(canKtv, (value) => { if (!value) mvShown.value = false })
+
+const playlistDialog = usePlaylistDialog()
 
 // 加入队列后的短暂确认
 const queuedFeedback = ref<'next' | 'end' | null>(null)
@@ -1326,7 +1377,7 @@ const isExpired = computed(() => {
               </div>
 
               <!-- 播放与队列操作：音频在全站播放器里，离开本页继续播放 -->
-              <div class="music-actions">
+              <div class="music-actions" :style="{ '--action-columns': actionColumns }">
                 <button class="btn btn-primary rounded-full gap-2 pl-5 pr-6 shadow-lg" :disabled="!currentTrack" @click="togglePlay">
                   <Loader2 v-if="isPlaying && player.isBuffering" class="w-5 h-5 animate-spin" />
                   <Pause v-else-if="isPlaying" class="w-5 h-5" fill="currentColor" />
@@ -1343,6 +1394,18 @@ const isExpired = computed(() => {
                 >
                   <Clapperboard class="w-4 h-4" /> {{ mvShown ? (hasMv ? '收起 MV' : '收起 KTV') : (hasMv ? '观看 MV' : 'KTV') }}
                 </button>
+                <button
+                  v-if="canMv3d"
+                  class="music-action btn btn-ghost btn-sm gap-1.5"
+                  :class="{ 'btn-active': mv3dShown }"
+                  :aria-pressed="mv3dShown"
+                  :title="`在页面中播放 3D MV，可切换机位，需下载约 ${megabytes(mv3d.sizeOf(musicId))}`"
+                  :aria-busy="mv3dAsking"
+                  @click="toggleMv3d()"
+                >
+                  <Loader2 v-if="mv3dAsking" class="w-4 h-4 animate-spin" />
+                  <Box v-else class="w-4 h-4" /> {{ mv3dShown ? '收起 3D MV' : '3D MV' }}
+                </button>
                 <button class="music-action btn btn-ghost btn-sm gap-1.5" :disabled="!currentTrack" title="排在当前歌曲之后播放" @click="addToQueue('next')">
                   <Check v-if="queuedFeedback === 'next'" class="w-4 h-4 text-success" />
                   <ListStart v-else class="w-4 h-4" />
@@ -1352,6 +1415,9 @@ const isExpired = computed(() => {
                   <Check v-if="queuedFeedback === 'end'" class="w-4 h-4 text-success" />
                   <ListPlus v-else class="w-4 h-4" />
                   {{ queuedFeedback === 'end' ? '已添加' : '加入队列' }}
+                </button>
+                <button class="music-action btn btn-ghost btn-sm gap-1.5" :disabled="!currentTrack" title="把这个版本加入保存的歌单" @click="currentTrack && playlistDialog.add([currentTrack])">
+                  <ListMusic class="w-4 h-4" /> 加入歌单
                 </button>
                 <div class="music-action-menu dropdown dropdown-end">
                   <button 
@@ -1423,6 +1489,9 @@ const isExpired = computed(() => {
             <!-- 演唱版本 -->
             <section v-if="mvShown && currentTrack" ref="mvSection" class="music-mv" :aria-label="hasMv ? 'MV' : 'KTV'">
               <MvPlayer :track="currentTrack" :active="isActiveVocal" closable @activate="playMvVocal" @close="mvShown = false" />
+            </section>
+            <section v-else-if="mv3dShown && currentTrack" ref="mvSection" class="music-mv" aria-label="3D MV">
+              <Mv3dPlayer :key="musicId" :track="currentTrack" :active="isActiveVocal" @activate="playMvVocal" @close="mv3dShown = false" />
             </section>
 
             <section v-if="vocals.length > 1" class="music-section music-section--vocals">
@@ -2014,6 +2083,8 @@ const isExpired = computed(() => {
   --bleed-top: 1.25rem;
   position: relative;
   isolation: isolate;
+  /* The download menu opens over the player below. */
+  z-index: 3;
   margin: calc(-1 * var(--bleed-top)) calc(-1 * var(--bleed-x)) 0;
   padding: 0.5rem var(--bleed-x);
 }
@@ -2216,12 +2287,14 @@ const isExpired = computed(() => {
   }
 
   .music-actions {
+    display: grid;
+    grid-template-columns: repeat(var(--action-columns), minmax(0, 1fr));
     gap: 0.25rem;
     margin-top: 1.125rem;
   }
 
   .music-actions > .btn-primary {
-    flex: 1 0 100%;
+    grid-column: 1 / -1;
     height: 3rem;
     margin: 0 0 0.25rem;
     font-size: 1rem;
@@ -2229,7 +2302,6 @@ const isExpired = computed(() => {
 
   .music-actions > .music-action,
   .music-action-menu {
-    flex: 1 1 0;
     min-width: 0;
   }
 
@@ -2246,6 +2318,22 @@ const isExpired = computed(() => {
 
   .music-action-menu > .music-action {
     width: 100%;
+  }
+
+  /* The menu spans the row: under a button at the left it would run off the screen. */
+  .music-actions {
+    position: relative;
+  }
+
+  .music-action-menu {
+    position: static;
+  }
+
+  .music-action-menu > .dropdown-content {
+    top: 100%;
+    right: 0;
+    left: 0;
+    width: auto;
   }
 
   .music-action svg {

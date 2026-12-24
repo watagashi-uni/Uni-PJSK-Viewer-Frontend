@@ -9,6 +9,7 @@ import { loadConnectLiveLyrics } from '@/api/connectLive'
 import type { ConnectLiveRef } from '@/utils/playerTracks'
 import { useMasterStore } from '@/stores/master'
 import { useSingerAvatars } from '@/composables/useSingerAvatars'
+import { rememberLyricSwitch } from '@/composables/useSyncedPreferences'
 import SingerAvatars, { type SingerAvatar } from '@/components/player/SingerAvatars.vue'
 
 const props = withDefaults(defineProps<{
@@ -618,20 +619,13 @@ watch([translated, rubied, romanized, items, expanded, live, headRows], async ()
   else if (following.value) follow(false)
 }, { flush: 'post' })
 
-function remember(key: string, value: boolean) {
-  try {
-    localStorage.setItem(key, value ? '1' : '0')
-  } catch {
-    // Preference simply does not persist.
-  }
-}
 watch(translated, (value) => {
-  remember(TRANSLATION_KEY, value)
+  rememberLyricSwitch(TRANSLATION_KEY, value)
   if (value) romanized.value = false
 })
-watch(rubied, value => remember(RUBY_KEY, value))
+watch(rubied, value => rememberLyricSwitch(RUBY_KEY, value))
 watch(romanized, (value) => {
-  remember(ROMAJI_KEY, value)
+  rememberLyricSwitch(ROMAJI_KEY, value)
   if (value) translated.value = false
 })
 

@@ -5,6 +5,10 @@
 const SAME_CUE_SEC = 0.05
 /** Lyrics mode: a line stays this long after it ends, unless the next one comes sooner. */
 export const LYRICS_LINGER_SEC = 0.5
+/** A shorter break than this keeps the line until the next one: nothing in between would only flicker. */
+const BRIEF_BREAK_SEC = 1.5
+/** The tail of a line sung into the next one for less than this gives way to it, instead of the two showing together for a moment. */
+const BRIEF_OVERLAP_SEC = 0.3
 /** KTV: how long before it is sung a line may appear at the latest… */
 export const KTV_PREVIEW_SEC = 4
 /** …and how long a finished line stays when nothing replaces it. */
@@ -38,7 +42,8 @@ export function subtitleTimeline(lines: readonly TimedLine[], from = 0): Subtitl
 
   lines.forEach((line, i) => {
     const next = lines.slice(i + 1).find(other => other.start > line.start + SAME_CUE_SEC)
-    timing[i]!.until = Math.max(line.end, Math.min(line.end + LYRICS_LINGER_SEC, next ? next.start : Number.POSITIVE_INFINITY))
+    const gap = next ? next.start - line.end : Number.POSITIVE_INFINITY
+    timing[i]!.until = gap < -BRIEF_OVERLAP_SEC ? line.end : gap < BRIEF_BREAK_SEC ? next!.start : line.end + LYRICS_LINGER_SEC
   })
 
   let quietSince = from

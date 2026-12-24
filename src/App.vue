@@ -8,10 +8,16 @@ import LegacyBrowserBanner from '@/components/LegacyBrowserBanner.vue'
 import ToastContainer from '@/components/ToastContainer.vue'
 import SpoilerRulesDialog from '@/components/SpoilerRulesDialog.vue'
 import SpoilerWatermark from '@/components/SpoilerWatermark.vue'
+import { useMv3dTerms } from '@/composables/useMv3dTerms'
+import { usePlaylistDialog } from '@/composables/usePlaylists'
+import { bindPreferences } from '@/composables/useSyncedPreferences'
 import { useMasterStore } from '@/stores/master'
 import { useSettingsStore } from '@/stores/settings'
 import { useAccountStore } from '@/stores/account'
 import { useOAuthStore } from '@/stores/oauth'
+import { useAccountSyncStore } from '@/stores/accountSync'
+import { useLibraryStore } from '@/stores/library'
+import { useWebAccountStore } from '@/stores/webAccount'
 import { useNotificationStore } from '@/stores/notification'
 import AppSidebar from '@/components/AppSidebar.vue'
 import PlayerBar from '@/components/player/PlayerBar.vue'
@@ -26,12 +32,20 @@ import { frontendVersion } from '@/data/changelog'
 // 这里只是组件代码，搜索用的数据仍然等到面板打开才加载
 const loadGlobalSearch = () => import('@/components/GlobalSearch.vue')
 const GlobalSearch = defineAsyncComponent(loadGlobalSearch)
+const Mv3dTermsDialog = defineAsyncComponent(() => import('@/components/Mv3dTermsDialog.vue'))
+const Mv3dGateDialog = defineAsyncComponent(() => import('@/components/Mv3dGateDialog.vue'))
+const PlaylistDialog = defineAsyncComponent(() => import('@/components/player/PlaylistDialog.vue'))
 
 const route = useRoute()
 const masterStore = useMasterStore()
 const settingsStore = useSettingsStore()
 const accountStore = useAccountStore()
 const oauthStore = useOAuthStore()
+const accountSyncStore = useAccountSyncStore()
+const libraryStore = useLibraryStore()
+const webAccountStore = useWebAccountStore()
+const { isOpen: termsOpen, gateOpen } = useMv3dTerms()
+const { isOpen: playlistsOpen } = usePlaylistDialog()
 const notificationStore = useNotificationStore()
 const playerStore = usePlayerStore()
 const globalSearch = useGlobalSearch()
@@ -53,11 +67,15 @@ onMounted(async () => {
     caches.delete('external-images')
   }
   settingsStore.initialize()
+  libraryStore.initialize()
+  bindPreferences()
+  webAccountStore.initialize()
   globalSearch.installHotkeys()
   // Restores the queue of the last visit (paused); reads local storage only.
   playerStore.initialize()
   oauthStore.initialize()
   await accountStore.initialize()
+  accountSyncStore.initialize()
   void masterStore.initialize().catch((error) => {
     console.error('初始化 master 版本失败:', error)
   })
@@ -124,6 +142,8 @@ watch(
     <ToastContainer />
     <SpoilerRulesDialog />
     <SpoilerWatermark />
+    <Mv3dTermsDialog v-if="termsOpen" />
+    <Mv3dGateDialog v-if="gateOpen" />
     <GlobalSearch v-if="globalSearch.everOpened.value" />
 
     <!-- OAuth 授权确认弹窗 -->
@@ -143,6 +163,7 @@ watch(
   </div>
 
   <NowPlayingView />
+  <PlaylistDialog v-if="playlistsOpen" />
   <FloatingLyrics />
 </template>
 

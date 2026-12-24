@@ -13,6 +13,8 @@ import {
 } from 'lucide-vue-next'
 import Costume3DPreview from '@/components/Costume3DPreview.vue'
 import CostumeThumb from '@/components/CostumeThumb.vue'
+import SavedOutfits from '@/components/SavedOutfits.vue'
+import type { SavedOutfitEntry } from '@/composables/useSavedOutfits'
 import { buildCostumeGroups, COSTUME_PART_LABELS } from '@/utils/costume'
 import {
   findRuntimePart,
@@ -379,6 +381,43 @@ function resetSelectionsToDefaults() {
   lastPicked.value = null
 }
 
+/** 正在打开的保存衣装，等角色的部件数据到齐后再选上 */
+let openingOutfit: SavedOutfitEntry | null = null
+const outfitNotice = ref('')
+
+function findExact(items: PickerItem[], costume3dId: number): PickerItem | null {
+  const item = findDefault(items, costume3dId)
+  return item?.variant.costume3dId === costume3dId ? item : null
+}
+
+async function openOutfit(outfit: SavedOutfitEntry) {
+  outfitNotice.value = ''
+  openingOutfit = outfit
+  selectedCharacterId.value = outfit.characterId
+  selectedUnit.value = outfit.unit
+  crossBodyEnabled.value = !!outfit.bodyFrom
+  bodyCharacterId.value = outfit.bodyFrom?.characterId ?? outfit.characterId
+  bodyUnit.value = outfit.bodyFrom?.unit ?? outfit.unit
+  // 角色没变时不会触发下面的监听，这里总是再载入一次；数据有缓存，前面的载入会自动作废
+  await nextTick()
+  void loadRoleData(false)
+}
+
+function dressOpeningOutfit() {
+  const outfit = openingOutfit
+  if (!outfit || outfit.characterId !== selectedCharacterId.value) return
+  openingOutfit = null
+  const parts = [findExact(baseItems.value.body, outfit.body), findExact(baseItems.value.head, outfit.head), findExact(baseItems.value.hair, outfit.hair)] as const
+  if (parts[0]) selectedBody.value = parts[0]
+  if (parts[1]) selectedHead.value = parts[1]
+  if (parts[2]) selectedHair.value = parts[2]
+  if (parts.some(part => !part)) {
+    outfitNotice.value = outfit.publishedAt > now && !settingsStore.showSpoilers
+      ? '这套衣装里有还没公开的部件，没有显示。'
+      : '这套衣装里有部件已经找不到，没有选上。'
+  }
+}
+
 async function loadRoleData(resetAll: boolean) {
   if (selectedCharacterId.value === null || !selectedUnit.value) return
   const targetCharacterId = effectiveBodyCharacterId.value
@@ -413,6 +452,7 @@ async function loadRoleData(resetAll: boolean) {
       expandedItemKeys.value.body = null
       lastPicked.value = null
     }
+    dressOpeningOutfit()
   } catch (error) {
     if (generation !== roleLoadGeneration) return
     console.error('加载自由选择器 3D registry 失败:', error)
@@ -535,6 +575,9 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else>
+      <SavedOutfits @open="openOutfit" />
+      <p v-if="outfitNotice" class="text-sm text-warning" role="status">{{ outfitNotice }}</p>
+
       <section class="card bg-base-100">
         <div class="card-body p-4">
           <h2 class="text-sm font-bold text-base-content/65 mb-1">1. 选择角色</h2>

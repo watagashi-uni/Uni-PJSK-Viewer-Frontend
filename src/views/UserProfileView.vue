@@ -2,8 +2,10 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useMasterStore } from '@/stores/master'
 import { useAccountStore } from '@/stores/account'
+import { useAccountSyncStore } from '@/stores/accountSync'
 import { useSettingsStore } from '@/stores/settings'
 import AccountSelector from '@/components/AccountSelector.vue'
+import WebAccountPanel from '@/components/WebAccountPanel.vue'
 import ProfileHeader from '@/components/UserProfile/ProfileHeader.vue'
 import ProfileDeck from '@/components/UserProfile/ProfileDeck.vue'
 import ProfileCharacterRank from '@/components/UserProfile/ProfileCharacterRank.vue'
@@ -28,6 +30,7 @@ import { useCharacterName } from '@/composables/useCharacterName'
 const { characterName } = useCharacterName()
 const masterStore = useMasterStore()
 const accountStore = useAccountStore()
+const accountSync = useAccountSyncStore()
 const settingsStore = useSettingsStore()
 const assetsHost = computed(() => settingsStore.assetsHost)
 
@@ -296,7 +299,7 @@ async function syncUserData() {
 async function deleteAccount(userId: string) {
   const account = accounts.value.find(a => a.userId === userId)
   const label = account?.name ? `${account.name}（${userId}）` : userId
-  if (!confirm(`确定要删除账号 ${label} 吗？该账号的本地缓存数据也会一并删除。`)) return
+  if (!confirm(`确定要删除账号 ${label} 吗？该账号的本地缓存数据也会一并删除。${accountSync.enabled ? '同步已开启，云端和其他设备上的也会删除。' : ''}`)) return
   await accountStore.removeAccount(userId)
   loadProfileData()
 }
@@ -1168,20 +1171,23 @@ watch(currentUserId, async (newId) => {
   <div class="max-w-6xl mx-auto space-y-6">
     <PageHeader title="个人信息"><template #icon><User /></template></PageHeader>
 
+    <!-- 登录（UniPJSK 账号），和下面的游戏账号是两回事 -->
+    <WebAccountPanel />
+
     <!-- 加载中 -->
     <div v-if="isInitLoading" class="flex justify-center py-20">
       <span class="loading loading-spinner loading-lg text-primary"></span>
     </div>
 
     <template v-else>
-      <!-- ==================== 账号管理 ==================== -->
+      <!-- ==================== 游戏账号 ==================== -->
       <div class="card bg-base-100 overflow-visible relative z-30">
         <div class="card-body space-y-4">
-          <!-- 尚未添加账号 -->
-          <div v-if="accounts.length === 0" class="space-y-1">
-            <h2 class="text-lg font-semibold">还没有添加账号</h2>
-            <p class="text-sm text-base-content/60">
-              输入日服用户 ID 即可查看公开资料；更详细的数据需先通过 Haruki 工具箱上传。
+          <div class="space-y-1">
+            <h2 class="font-semibold">游戏账号</h2>
+            <!-- 尚未添加账号 -->
+            <p v-if="accounts.length === 0" class="text-sm text-base-content/60">
+              还没有添加。输入日服用户 ID 即可查看公开资料；更详细的数据需先通过 Haruki 工具箱上传。
               <button type="button" class="link link-primary" @click="openAccountInfoModal">了解更多</button>
             </p>
           </div>
@@ -1189,7 +1195,7 @@ watch(currentUserId, async (newId) => {
           <!-- 添加账号 -->
           <div class="flex flex-wrap gap-2 items-end">
             <div class="flex-1 min-w-[200px] max-w-sm">
-              <label class="label"><span class="font-medium text-base-content">添加账号</span></label>
+              <label class="label"><span class="font-medium text-base-content">添加游戏账号</span></label>
               <input
                 v-model="newUserIdInput"
                 type="text"
@@ -1271,6 +1277,7 @@ watch(currentUserId, async (newId) => {
             资料刷新于 {{ lastRefreshText }}
             <template v-if="suiteUploadTimeText"> · 上传数据更新于 {{ suiteUploadTimeText }}</template>
           </p>
+
         </div>
       </div>
 
@@ -1305,7 +1312,7 @@ watch(currentUserId, async (newId) => {
             </div>
             <div class="rounded-xl border border-info/30 bg-info/10 p-4">
               <p class="text-sm font-medium text-info">OAuth 授权</p>
-              <p class="text-sm text-base-content/75 mt-1">上传后的数据默认不公开。同步数据时会通过 OAuth 授权获取你的私有数据，仅当前浏览器可访问，安全性更高。</p>
+              <p class="text-sm text-base-content/75 mt-1">上传后的数据默认不公开。同步数据时会通过 OAuth 授权获取你的私有数据，授权只保存在当前浏览器；登录宵崎奏bot 账号并开启「游戏账号和 Haruki 授权」同步后，会另外加密保存一份到你的账号。</p>
             </div>
           </div>
           <div class="modal-action">

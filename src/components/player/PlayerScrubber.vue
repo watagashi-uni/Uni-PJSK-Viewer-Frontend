@@ -7,7 +7,9 @@ const props = withDefaults(defineProps<{
   disabled?: boolean
   /** inline: time, bar, length on one row. stacked: bar with the times underneath. bare: bar only. */
   layout?: 'inline' | 'stacked' | 'bare'
-}>(), { disabled: false, layout: 'inline' })
+  /** Drawn a quarter turn clockwise: the bar runs down the screen. */
+  turned?: boolean
+}>(), { disabled: false, layout: 'inline', turned: false })
 
 const emit = defineEmits<{ seek: [time: number] }>()
 
@@ -27,7 +29,8 @@ function format(seconds: number): string {
 
 function timeAt(event: PointerEvent): number {
   const rect = bar.value!.getBoundingClientRect()
-  return Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) * props.duration
+  const along = props.turned ? (event.clientY - rect.top) / rect.height : (event.clientX - rect.left) / rect.width
+  return Math.max(0, Math.min(1, along)) * props.duration
 }
 
 function onPointerDown(event: PointerEvent) {

@@ -1,0 +1,1096 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Captions, Loader2, LogIn, Maximize, Minimize, Pause, PictureInPicture2, Play, RotateCw, SlidersHorizontal, Sparkles, UsersRound } from 'lucide-vue-next'
+import {
+  megabytes, MV3D_CAMERAS, MV3D_PLAYER_URL, MV3D_RESOLUTIONS, rememberMv3d, useMv3dSettings,
+  type Mv3dCamera, type Mv3dHeight, type Mv3dMessage, type Mv3dQuality,
+} from '@/composables/useMv3d'
+import { useMv3dTerms } from '@/composables/useMv3dTerms'
+import { SUBTITLE_EXTRAS, SUBTITLE_SIZES, useMvSettings } from '@/composables/useMvSettings'
+import { useSavedOutfits } from '@/composables/useSavedOutfits'
+import { useVocalLyrics } from '@/composables/useVocalLyrics'
+import { useLibraryStore } from '@/stores/library'
+import { usePlayerStore } from '@/stores/player'
+import { useWebAccountStore } from '@/stores/webAccount'
+import { trackEvent } from '@/utils/analytics'
+import { castOf, MV3D_CAST, MV3D_OUTFITS, MV3D_ROLES, outfitsFor, picksOf, type Mv3dOutfit, type Mv3dRecast } from '@/utils/mv3dCast'
+import type { SubtitleExtra } from '@/utils/musicVideos'
+import type { PlayerTrackInfo } from '@/utils/playerTracks'
+import type { OutfitRole } from '@/utils/savedOutfits'
+import Mv3dCastPanel from '@/components/player/Mv3dCastPanel.vue'
+import MvSubtitles from '@/components/player/MvSubtitles.vue'
+import PlayerScrubber from '@/components/player/PlayerScrubber.vue'
+import ZhText from '@/components/ZhText.vue'
+
+/**
+ * The 3D MV of a song. The picture is drawn by a page in a frame, which is told
+ * where the site player's audio is and draws the matching moment.
+ */
+const props = defineProps<{
+  track: PlayerTrackInfo
+  /** The site player is on this rendition: the picture follows it. Otherwise it waits to be started. */
+  active: boolean
+}>()
+const emit = defineEmits<{
+  /** Start this rendition in the site player. */
+  activate: []
+  close: []
+}>()
+
+const player = usePlayerStore()
+const library = useLibraryStore()
+const account = useWebAccountStore()
+const terms = useMv3dTerms()
+const { outfits } = useSavedOutfits()
+const settings = useMv3dSettings()
+const HIDE_CHROME_MS = 2800
+/** While playing the player hears from the page this often; in between it runs on by itself. */
+const SYNC_MS = 200
+const NARROW_PX = 560
+
+const root = ref<HTMLElement>()
+const iframe = ref<HTMLIFrameElement>()
+const cover = computed(() => player.coverUrl(props.track))
+const playing = computed(() => props.active && player.isPlaying)
+
+function togglePlay() {
+  if (props.active) player.toggle()
+  else emit('activate')
+}
+
+// ----- talking to the player -----
+
+type HostMessage =
+  | { type: 'load'; id: number; quality: Mv3dQuality; recast: Mv3dRecast[]; outfits: Mv3dOutfit[] }
+  | { type: 'sync'; time: number; playing: boolean; sentAt: number }
+  | { type: 'view'; camera: Mv3dCamera; inset: boolean }
+  | { type: 'render'; height: Mv3dHeight; stats: boolean }
+
+const origin = new URL(MV3D_PLAYER_URL, location.href).origin
+
+// Keep the braces: Safari turns a returned call into a tail call, and the player then sees
+// itself as the sender.
+function send(message: HostMessage) {
+  iframe.value?.contentWindow?.postMessage({ to: '3dmv', ...message }, origin)
+}
+
+let lastTime = -1
+function sync() {
+  const time = props.active ? player.sampleTime() : props.track.trimStart
+  // Safari can go on reporting a buffering state after a seek although the sound is running.
+  const running = playing.value && player.isLoaded && (!player.isBuffering || (lastTime >= 0 && time > lastTime))
+  lastTime = time
+  send({ type: 'sync', time, playing: running, sentAt: performance.timeOrigin + performance.now() })
+}
+const syncTimer = setInterval(() => { if (playing.value) sync() }, SYNC_MS)
+watch([playing, () => player.isBuffering, () => player.isLoaded, () => props.active], sync, { flush: 'post' })
+// Paused: a seek still moves the picture.
+watch(() => player.currentTime, () => { if (!playing.value) sync() })
+
+const phase = ref<'loading' | 'ready' | 'login' | 'error'>('loading')
+const progress = ref('正在准备…')
+/** 0–1 of the download, or null once it is past that. */
+const fraction = ref<number | null>(0)
+const quality = ref<Mv3dQuality>('light')
+const switching = ref(false)
+/** What the original quality still has to download; 0 when there is nothing more to get. */
+const extraBytes = ref(0)
+
+function load(next: Mv3dQuality) {
+  progress.value = '正在准备…'
+  fraction.value = 0
+  send({
+    type: 'load',
+    id: props.track.musicId,
+    quality: next,
+    recast: castOf(library.get(MV3D_CAST), props.track.musicId),
+    // What is not out yet stays out of the picture, whatever the spoiler setting says.
+    outfits: outfitsFor(picksOf(library.get(MV3D_OUTFITS)), outfits.value, MV3D_ROLES, (outfit) => outfit.publishedAt <= Date.now() || account.spoiler3d),
+  })
+}
+
+function onMessage(event: MessageEvent<Mv3dMessage>) {
+  const message = event.data
+  if (event.source !== iframe.value?.contentWindow || event.origin !== origin || message?.from !== '3dmv') return
+  if (message.type === 'ready') {
+    sendRender()
+    send({ type: 'view', camera: camera.value, inset: inset.value })
+    sync()
+    load(quality.value)
+  } else if (message.type === 'login') {
+    phase.value = 'login'
+    void account.refresh(true)
+  } else if (message.type === 'progress') {
+    if (message.stage === 'download') {
+      fraction.value = message.total ? message.done / message.total : 0
+      progress.value = `正在下载 ${megabytes(message.done)} / ${megabytes(message.total)}`
+    } else {
+      fraction.value = null
+      progress.value = '正在载入场景…'
+    }
+  } else if (message.type === 'loaded') {
+    phase.value = 'ready'
+    switching.value = false
+    quality.value = message.quality
+    extraBytes.value = message.extraBytes
+    cast.value = message.cast ?? []
+    unfilled.value = message.unfilled ?? []
+    undressed.value = message.undressed ?? []
+    sync()
+  } else if (message.type === 'stats') {
+    fps.value = Math.round(message.fps)
+  } else if (message.type === 'error' && (message.id !== null || phase.value === 'loading')) {
+    phase.value = 'error'
+    switching.value = false
+  }
+}
+
+// ----- who performs, and in what -----
+
+const cast = ref<OutfitRole[]>([])
+const unfilled = ref<OutfitRole[]>([])
+const undressed = ref<OutfitRole[]>([])
+/** One at a time, in the same place. */
+const panel = ref<'cast' | 'settings' | null>(null)
+const castOpen = computed(() => panel.value === 'cast')
+function togglePanel(name: 'cast' | 'settings') {
+  panel.value = panel.value === name ? null : name
+}
+function applyCast() {
+  switching.value = true
+  load(quality.value)
+  trackEvent('mv-3d-cast')
+}
+
+const frameKey = ref(0)
+function retry() {
+  phase.value = 'loading'
+  quality.value = 'light'
+  frameKey.value++
+}
+
+function login() {
+  rememberMv3d(props.track.musicId)
+  account.login(true)
+}
+
+/** Signed in from another tab meanwhile: no need to press anything here. */
+function onVisible() {
+  if (phase.value === 'login' && document.visibilityState === 'visible') retry()
+}
+
+function toggleQuality() {
+  if (switching.value) return
+  switching.value = true
+  const next = quality.value === 'full' ? 'light' : 'full'
+  load(next)
+  trackEvent('mv-3d-quality', { quality: next })
+}
+const canSwitch = computed(() => phase.value === 'ready' && (quality.value === 'full' || extraBytes.value > 0))
+const qualityTitle = computed(() => (quality.value === 'full' ? '换回标准画质' : `贴图和模型更清晰，需再下载 ${megabytes(extraBytes.value)}`))
+
+// ----- camera -----
+
+const camera = ref<Mv3dCamera>('original')
+const inset = ref(false)
+watch([camera, inset], () => send({ type: 'view', camera: camera.value, inset: inset.value }))
+
+// ----- how it is drawn -----
+
+const fps = ref<number | null>(null)
+function sendRender() {
+  send({ type: 'render', height: settings.height, stats: settings.fps })
+}
+watch([() => settings.height, () => settings.fps], () => {
+  fps.value = null
+  sendRender()
+})
+function setHeight(height: Mv3dHeight) {
+  if (settings.height === height) return
+  settings.height = height
+  trackEvent('mv-3d-resolution', { height })
+}
+const resolutionLabel = computed(() => MV3D_RESOLUTIONS.find((item) => item.value === settings.height)?.label)
+
+// ----- lyrics -----
+
+/** Reading aids and size are those of the 2D MV's subtitles. */
+const { settings: subtitles } = useMvSettings()
+const {
+  timedLyrics, hasTranslation, hasRomaji, hasRuby, showPerformers, note, state: lyricsState,
+} = useVocalLyrics(() => (settings.lyrics ? props.track : null))
+const extra = computed<SubtitleExtra>(() => {
+  if (subtitles.extra === 'translation' && !hasTranslation.value) return 'none'
+  if (subtitles.extra === 'romaji' && !hasRomaji.value) return 'none'
+  return subtitles.extra
+})
+const lyricsScale = computed(() => SUBTITLE_SIZES.find((size) => size.value === subtitles.size)?.scale ?? 1)
+const lyricsNote = computed(() => {
+  if (!settings.lyrics || timedLyrics.value) return ''
+  return lyricsState.value === 'loading' ? '加载中' : lyricsState.value === 'failed' ? '加载失败' : '暂无'
+})
+const lyricsTime = () => (props.active ? player.sampleTime() : props.track.trimStart)
+function toggleLyrics() {
+  settings.lyrics = !settings.lyrics
+  if (settings.lyrics) trackEvent('mv-3d-lyrics')
+}
+
+// ----- full screen -----
+
+const canFullscreen = !!document.fullscreenEnabled
+const isFullscreen = ref(false)
+/** Where the browser has no full screen for a page element (iPhone): the player fills the window by CSS alone, since moving a frame in the page would reload it. */
+const expanded = ref(false)
+const full = computed(() => isFullscreen.value || expanded.value)
+let overflowBefore = ''
+
+const touch = matchMedia('(pointer: coarse)').matches
+const phone = touch && Math.min(screen.width, screen.height) < 600
+/** The screen is asked to go landscape; whether it does shows only a moment later. */
+const locking = ref(false)
+const LOCK_SETTLE_MS = 600
+const upright = matchMedia('(orientation: portrait)')
+const portrait = ref(upright.matches)
+function onOrientation() {
+  portrait.value = upright.matches
+}
+/** On a phone held upright that cannot be told to go landscape (iPhone), the player itself lies on its side. */
+const turned = computed(() => full.value && phone && portrait.value && !locking.value)
+
+async function lockLandscape() {
+  const orientation = screen.orientation as (ScreenOrientation & { lock?: (o: string) => Promise<void> }) | undefined
+  if (!orientation?.lock) return
+  await orientation.lock('landscape')
+  await new Promise((resolve) => { setTimeout(resolve, LOCK_SETTLE_MS) })
+}
+
+function onFullscreenChange() {
+  isFullscreen.value = !!document.fullscreenElement && document.fullscreenElement === root.value
+}
+
+async function toggleFullscreen() {
+  if (!canFullscreen) {
+    expanded.value = !expanded.value
+    return
+  }
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen()
+      return
+    }
+    locking.value = touch
+    await root.value?.requestFullscreen({ navigationUI: 'hide' })
+    if (touch) await lockLandscape()
+  } catch {
+    // Refused (no user gesture, or not allowed here): stay as is.
+  } finally {
+    locking.value = false
+  }
+}
+
+watch(expanded, (value) => {
+  if (value) {
+    overflowBefore = document.documentElement.style.overflow
+    document.documentElement.style.overflow = 'hidden'
+  } else {
+    document.documentElement.style.overflow = overflowBefore
+  }
+})
+
+// ----- controls -----
+
+const chromeShown = ref(true)
+const narrow = ref(false)
+let hideTimer: ReturnType<typeof setTimeout> | undefined
+let clickTimer: ReturnType<typeof setTimeout> | undefined
+let lastPointer = 'mouse'
+
+function wake() {
+  chromeShown.value = true
+  clearTimeout(hideTimer)
+  if (full.value && playing.value && !panel.value) hideTimer = setTimeout(() => { chromeShown.value = false }, HIDE_CHROME_MS)
+}
+watch([playing, full, panel], wake)
+
+/** How far the controls reach into the picture in full screen: the lyrics keep clear of them. */
+const body = ref<HTMLElement>()
+const frame = ref<HTMLElement>()
+const bar = ref<HTMLElement>()
+const lift = ref(0)
+/** The top of the controls is only a shade. */
+const BAR_SHADE_PX = 24
+function measureLift() {
+  if (!full.value || !chromeShown.value || !frame.value || !bar.value) {
+    lift.value = 0
+    return
+  }
+  const picture = frame.value.getBoundingClientRect()
+  const controls = bar.value.getBoundingClientRect()
+  // On its side, the bottom of the picture is at the left of the screen.
+  const reach = turned.value ? controls.right - picture.left : picture.bottom - controls.top
+  lift.value = Math.max(0, reach - BAR_SHADE_PX)
+}
+watch([full, chromeShown, turned], () => { void nextTick(measureLift) })
+
+/** Click plays or pauses, double click toggles full screen; in full screen a tap shows or hides the controls. */
+function onStageClick() {
+  if (full.value && lastPointer !== 'mouse') {
+    if (chromeShown.value && playing.value) {
+      clearTimeout(hideTimer)
+      chromeShown.value = false
+    } else {
+      wake()
+    }
+    return
+  }
+  if (lastPointer !== 'mouse') {
+    togglePlay()
+    return
+  }
+  clearTimeout(clickTimer)
+  clickTimer = setTimeout(togglePlay, 220)
+}
+
+function onStageDoubleClick() {
+  if (lastPointer !== 'mouse') return
+  clearTimeout(clickTimer)
+  void toggleFullscreen()
+}
+
+function onKeydown(event: KeyboardEvent) {
+  const target = event.target as HTMLElement | null
+  const plain = !event.ctrlKey && !event.metaKey && !event.altKey
+  wake()
+  if (event.key === 'Escape' && expanded.value) {
+    expanded.value = false
+    event.stopPropagation()
+  } else if ((event.key === ' ' || event.key === 'k') && plain && !target?.closest('button, input')) {
+    event.preventDefault()
+    event.stopPropagation()
+    togglePlay()
+  } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !target?.closest('input, [role="slider"]') && props.active) {
+    event.preventDefault()
+    player.skip(event.key === 'ArrowLeft' ? -5 : 5)
+  } else if (event.key === 'f' && plain) {
+    void toggleFullscreen()
+  }
+}
+
+let resizeObserver: ResizeObserver | undefined
+onMounted(() => {
+  window.addEventListener('message', onMessage)
+  document.addEventListener('fullscreenchange', onFullscreenChange)
+  document.addEventListener('visibilitychange', onVisible)
+  upright.addEventListener('change', onOrientation)
+  resizeObserver = new ResizeObserver(() => {
+    narrow.value = (body.value?.clientWidth || NARROW_PX) < NARROW_PX
+    measureLift()
+  })
+  for (const box of [body.value, frame.value, bar.value]) if (box) resizeObserver.observe(box)
+  trackEvent('mv-3d')
+})
+onBeforeUnmount(() => {
+  clearInterval(syncTimer)
+  clearTimeout(hideTimer)
+  clearTimeout(clickTimer)
+  resizeObserver?.disconnect()
+  window.removeEventListener('message', onMessage)
+  document.removeEventListener('fullscreenchange', onFullscreenChange)
+  upright.removeEventListener('change', onOrientation)
+  document.removeEventListener('visibilitychange', onVisible)
+  if (document.fullscreenElement && document.fullscreenElement === root.value) void document.exitFullscreen().catch(() => {})
+  if (expanded.value) document.documentElement.style.overflow = overflowBefore
+})
+</script>
+
+<template>
+  <div
+    ref="root"
+    class="mv3"
+    :class="{ 'mv3--full': full, 'mv3--expanded': expanded, 'mv3--turned': turned, 'mv3--idle': full && !chromeShown, 'mv3--narrow': narrow }"
+    tabindex="0"
+    role="region"
+    aria-label="3D MV"
+    @keydown="onKeydown"
+    @pointermove="wake"
+  >
+    <!-- What turns on a phone: the browser does not let the element in full screen be turned itself. -->
+    <div ref="body" class="mv3-body">
+      <div class="mv3-stage" @pointerdown="lastPointer = $event.pointerType" @click="onStageClick" @dblclick="onStageDoubleClick">
+        <div ref="frame" class="mv3-frame">
+          <iframe
+            ref="iframe"
+            :key="frameKey"
+            class="mv3-picture"
+            :class="{ shown: phase === 'ready' }"
+            :src="MV3D_PLAYER_URL"
+            title="3D MV"
+            tabindex="-1"
+          ></iframe>
+
+          <div v-if="phase !== 'ready'" class="mv3-poster">
+            <img class="mv3-glow" :src="cover" alt="" aria-hidden="true" />
+            <template v-if="phase === 'loading'">
+              <p class="mv3-note" role="status"><Loader2 v-if="fraction === null" class="h-4 w-4 animate-spin" /> {{ progress }}</p>
+              <div class="mv3-meter" aria-hidden="true"><i :style="{ width: `${(fraction ?? 1) * 100}%` }"></i></div>
+            </template>
+            <template v-else-if="phase === 'login'">
+              <p class="mv3-note">登录已过期，重新登录后可以继续看</p>
+              <button class="mv3-chip" @click.stop="login"><LogIn class="h-3.5 w-3.5" /> 重新登录</button>
+            </template>
+            <template v-else>
+              <p class="mv3-note">3D MV 载入失败，可能是网络中断，或设备内存不足</p>
+              <button class="mv3-chip" @click.stop="retry"><RotateCw class="h-3.5 w-3.5" /> 重试</button>
+            </template>
+          </div>
+
+          <div v-if="phase === 'ready' && timedLyrics" class="mv3-lyrics">
+            <MvSubtitles
+              :lyrics="timedLyrics"
+              mode="lyrics"
+              fill
+              :extra="extra"
+              :ruby="subtitles.ruby"
+              :singer-colors="subtitles.singerColors"
+              :show-performers="showPerformers"
+              :trim-start="track.trimStart"
+              :current-time="active ? player.currentTime : track.trimStart"
+              :playing="playing"
+              :clock="lyricsTime"
+              :style="{ '--mvs-scale': lyricsScale, '--mvs-lift': `${lift}px` }"
+            />
+          </div>
+
+          <p v-if="switching" class="mv3-badge" role="status">{{ progress }}</p>
+          <p v-if="settings.fps && phase === 'ready'" class="mv3-badge mv3-fps">{{ resolutionLabel }} · {{ fps ?? '--' }} FPS</p>
+
+          <Transition name="mv3-fade">
+            <button v-if="phase === 'ready' && !playing" class="mv3-bigplay" aria-label="播放" @click.stop="togglePlay">
+              <Play class="ml-1 h-8 w-8" fill="currentColor" />
+            </button>
+          </Transition>
+        </div>
+      </div>
+
+      <header v-if="full" class="mv3-top mv3-chrome">
+        <p class="mv3-title"><ZhText :text="track.title" table="musics" path="title" layout="inline" /></p>
+      </header>
+
+      <Mv3dCastPanel
+        v-if="castOpen && cast.length"
+        class="mv3-panel"
+        :music-id="track.musicId"
+        :cast="cast"
+        :unfilled="unfilled"
+        :undressed="undressed"
+        :busy="switching"
+        @apply="applyCast"
+      />
+      <section v-if="panel === 'settings'" class="mv3-panel mv3-settings" aria-label="画面设置">
+        <div class="mv3-setting">
+          <span class="mv3-label">分辨率</span>
+          <div class="mv3-tabs" role="group" aria-label="分辨率">
+            <button v-for="item in MV3D_RESOLUTIONS" :key="item.value" class="mv3-tab" :class="{ on: settings.height === item.value }" :aria-pressed="settings.height === item.value" @click="setHeight(item.value)">{{ item.label }}</button>
+          </div>
+          <p class="mv3-hint">越高越清晰，也越吃显卡；画面卡顿时调低。不用重新下载。</p>
+        </div>
+        <label class="mv3-setting mv3-switch">
+          <span class="mv3-label">显示帧率</span>
+          <input v-model="settings.fps" type="checkbox" class="toggle toggle-sm" />
+        </label>
+        <template v-if="settings.lyrics">
+          <div class="mv3-setting">
+            <span class="mv3-label">歌词下方</span>
+            <div class="mv3-tabs" role="group" aria-label="歌词下方">
+              <button
+                v-for="item in SUBTITLE_EXTRAS"
+                :key="item.value"
+                class="mv3-tab"
+                :class="{ on: extra === item.value }"
+                :aria-pressed="extra === item.value"
+                :disabled="(item.value === 'translation' && !hasTranslation) || (item.value === 'romaji' && !hasRomaji)"
+                @click="subtitles.extra = item.value"
+              >
+                {{ item.label }}
+              </button>
+            </div>
+          </div>
+          <div class="mv3-setting">
+            <span class="mv3-label">歌词字号</span>
+            <div class="mv3-tabs" role="group" aria-label="歌词字号">
+              <button v-for="item in SUBTITLE_SIZES" :key="item.value" class="mv3-tab" :class="{ on: subtitles.size === item.value }" :aria-pressed="subtitles.size === item.value" @click="subtitles.size = item.value">{{ item.label }}</button>
+            </div>
+          </div>
+          <label v-if="showPerformers" class="mv3-setting mv3-switch">
+            <span class="mv3-label">角色颜色</span>
+            <input v-model="subtitles.singerColors" type="checkbox" class="toggle toggle-sm" />
+          </label>
+          <label v-if="hasRuby" class="mv3-setting mv3-switch">
+            <span class="mv3-label">歌词注音</span>
+            <input v-model="subtitles.ruby" type="checkbox" class="toggle toggle-sm" />
+          </label>
+        </template>
+      </section>
+      <div ref="bar" class="mv3-bar mv3-chrome">
+        <PlayerScrubber
+          class="mv3-scrubber"
+          :time="active ? player.currentTime : 0"
+          :duration="active ? player.duration : 0"
+          :disabled="!active || !player.isLoaded"
+          :turned="turned"
+          @seek="player.seek"
+        />
+        <div class="mv3-row">
+          <div class="mv3-group">
+            <button class="mv3-icon" :aria-label="playing ? '暂停' : '播放'" :title="playing ? '暂停 (空格)' : '播放 (空格)'" @click="togglePlay">
+              <Loader2 v-if="playing && player.isBuffering" class="h-5 w-5 animate-spin" />
+              <Pause v-else-if="playing" class="h-5 w-5" fill="currentColor" />
+              <Play v-else class="ml-0.5 h-5 w-5" fill="currentColor" />
+            </button>
+            <div class="mv3-tabs" role="group" aria-label="机位">
+              <button
+                v-for="item in MV3D_CAMERAS"
+                :key="item.value"
+                class="mv3-tab"
+                :class="{ on: camera === item.value }"
+                :aria-pressed="camera === item.value"
+                @click="camera = item.value"
+              >
+                {{ item.label }}
+              </button>
+            </div>
+          </div>
+          <button v-if="phone && !full" class="mv3-option mv3-landscape" title="横屏铺满屏幕，不用关掉手机的方向锁定" @click="toggleFullscreen">
+            <Maximize class="h-4 w-4" /> 横屏全屏
+          </button>
+          <button v-else class="mv3-icon" :aria-label="full ? '退出全屏' : '全屏'" :title="full ? '退出全屏 (F)' : '全屏 (F)'" @click="toggleFullscreen">
+            <Minimize v-if="full" class="h-5 w-5" />
+            <Maximize v-else class="h-5 w-5" />
+          </button>
+        </div>
+        <!-- Every option says what it does; what is rarely wanted sits apart, away from the rest. -->
+        <div class="mv3-options">
+          <!-- In the top view there is nothing left to inset. -->
+          <button
+            class="mv3-option"
+            :class="{ on: inset && camera !== 'top' }"
+            :disabled="camera === 'top'"
+            :aria-pressed="inset"
+            title="在画面左上角同时显示俯视图，原镜头和正面都能用"
+            @click="inset = !inset"
+          >
+            <PictureInPicture2 class="h-4 w-4" /> 俯视小窗
+          </button>
+          <button class="mv3-option" :class="{ on: settings.lyrics }" :aria-pressed="settings.lyrics" :title="settings.lyrics ? note || '关闭歌词' : '在画面下方显示歌词'" @click="toggleLyrics">
+            <Captions class="h-4 w-4" /> 歌词<small v-if="lyricsNote" role="status">{{ lyricsNote }}</small>
+          </button>
+          <button v-if="cast.length" class="mv3-option" :class="{ on: castOpen }" :aria-expanded="castOpen" title="换出场角色和他们的衣装" @click="togglePanel('cast')">
+            <UsersRound class="h-4 w-4" /> 角色衣装
+          </button>
+          <button class="mv3-option" :class="{ on: panel === 'settings' }" :aria-expanded="panel === 'settings'" title="分辨率、帧率显示和歌词样式" @click="togglePanel('settings')">
+            <SlidersHorizontal class="h-4 w-4" /> 画面设置
+          </button>
+          <button v-if="canSwitch" class="mv3-option" :class="{ on: quality === 'full' }" :disabled="switching" :aria-pressed="quality === 'full'" :title="qualityTitle" @click="toggleQuality">
+            <Loader2 v-if="switching" class="h-4 w-4 animate-spin" />
+            <Sparkles v-else class="h-4 w-4" />
+            原画质<small v-if="quality === 'light'">下载 {{ megabytes(extraBytes) }}</small>
+          </button>
+          <span class="mv3-aside">
+            <button class="mv3-link" @click="terms.view()">用户协议</button>
+            <button v-if="!full" class="mv3-link" title="收起 3D MV" @click="emit('close')">收起</button>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.mv3 {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: #000;
+  box-shadow: 0 12px 40px -18px rgb(0 0 0 / 0.55);
+  color: #fff;
+  outline: none;
+}
+
+.mv3-body {
+  --inset-top: env(safe-area-inset-top, 0px);
+  --inset-right: env(safe-area-inset-right, 0px);
+  --inset-bottom: env(safe-area-inset-bottom, 0px);
+  --inset-left: env(safe-area-inset-left, 0px);
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.mv3:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-primary, #39c5ff), 0 12px 40px -18px rgb(0 0 0 / 0.55);
+}
+
+.mv3-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #000;
+}
+
+/* Clicks stay with the page, so its shortcuts keep working. */
+.mv3-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+
+.mv3-picture.shown {
+  opacity: 1;
+}
+
+.mv3-poster {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  overflow: hidden;
+  padding: 1rem;
+  text-align: center;
+}
+
+.mv3-glow {
+  position: absolute;
+  inset: -20%;
+  width: 140%;
+  max-width: none;
+  height: 140%;
+  object-fit: cover;
+  opacity: 0.35;
+  filter: blur(40px) saturate(1.3);
+}
+
+.mv3-note {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.mv3-meter {
+  position: relative;
+  width: min(16rem, 70%);
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.2);
+}
+
+.mv3-meter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #fff;
+  transition: width 0.2s ease;
+}
+
+.mv3-badge {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.6);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.mv3-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.18);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.mv3-bigplay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 4rem;
+  height: 4rem;
+  place-items: center;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.5);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.2);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+}
+
+.mv3-bar {
+  --scrubber-color: #fff;
+  position: relative;
+  padding: 0.25rem 0.625rem 0.375rem;
+  background: rgb(255 255 255 / 0.06);
+}
+
+.mv3-scrubber {
+  padding-inline: 0.25rem;
+}
+
+.mv3-row,
+.mv3-group {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+
+.mv3-row {
+  justify-content: space-between;
+  gap: 0.375rem;
+}
+
+.mv3-group {
+  gap: 0.125rem;
+}
+
+.mv3-icon {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.15s, opacity 0.15s;
+}
+
+.mv3-icon:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.14);
+}
+
+.mv3-icon:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.mv3-icon.on {
+  background: rgb(255 255 255 / 0.2);
+}
+
+.mv3--narrow .mv3-icon {
+  width: 2rem;
+}
+
+.mv3-tabs {
+  display: flex;
+  min-width: 0;
+  gap: 0.125rem;
+  margin-left: 0.25rem;
+  padding: 0.1875rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+}
+
+.mv3-tab {
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.mv3--narrow .mv3-tab {
+  padding-inline: 0.5rem;
+}
+
+.mv3-tab:hover,
+.mv3-tab.on {
+  opacity: 1;
+}
+
+.mv3-tab.on {
+  background: rgb(255 255 255 / 0.22);
+}
+
+.mv3-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.25rem 0.125rem;
+}
+
+.mv3-option {
+  display: inline-flex;
+  height: 2rem;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mv3-option small {
+  font-size: 0.6875rem;
+  font-weight: 400;
+  opacity: 0.7;
+}
+
+.mv3-option:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.2);
+}
+
+.mv3-option.on,
+.mv3-option.on:hover {
+  background: #fff;
+  color: #16181d;
+}
+
+.mv3-option:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.mv3--narrow .mv3-option {
+  padding-inline: 0.55rem;
+}
+
+.mv3--narrow .mv3-options svg:not(.animate-spin) {
+  display: none;
+}
+
+.mv3-aside {
+  display: flex;
+  margin-left: auto;
+  gap: 0.25rem;
+}
+
+/* Shown again outside full screen; here it would take a line of its own. */
+.mv3--full.mv3--narrow .mv3-aside {
+  display: none;
+}
+
+.mv3-link {
+  height: 2rem;
+  padding: 0 0.6rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  opacity: 0.65;
+  cursor: pointer;
+}
+
+.mv3-link:hover {
+  opacity: 1;
+}
+
+.mv3-panel {
+  order: 1;
+}
+
+.mv3-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  overflow-y: auto;
+  padding: 0.875rem;
+  background: #16181d;
+}
+
+.mv3-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+}
+
+.mv3-label {
+  min-width: 4rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.mv3-setting .mv3-tabs {
+  margin-left: 0;
+}
+
+.mv3-tab:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.mv3-switch {
+  cursor: pointer;
+}
+
+/* The panel is dark in either theme. */
+.mv3-switch .toggle {
+  --input-color: rgb(255 255 255 / 0.5);
+  background-color: transparent;
+}
+
+.mv3-switch .toggle:checked {
+  --input-color: #16181d;
+  background-color: #fff;
+}
+
+.mv3-hint {
+  width: 100%;
+  font-size: 0.6875rem;
+  opacity: 0.6;
+}
+
+/* Its sizes follow the picture. */
+.mv3-lyrics {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  pointer-events: none;
+}
+
+.mv3-fps {
+  right: 0.75rem;
+  left: auto;
+}
+
+/* Below the title. */
+.mv3--full .mv3-fps {
+  top: calc(3rem + var(--inset-top));
+}
+
+.mv3--full .mv3-panel {
+  position: absolute;
+  z-index: 3;
+  right: calc(1rem + var(--inset-right));
+  bottom: calc(8.75rem + var(--inset-bottom));
+  width: min(30rem, calc(100% - 2rem));
+  max-height: calc(100% - 9.5rem);
+  border-radius: 0.75rem;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.5);
+}
+
+/* ----- full screen ----- */
+
+.mv3--full {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.mv3--expanded {
+  position: fixed;
+  z-index: 80;
+  inset: 0;
+}
+
+.mv3--full .mv3-body {
+  position: absolute;
+  inset: 0;
+}
+
+/* A quarter turn clockwise about its top left corner, which goes to the top right of the screen. */
+.mv3--turned {
+  container-type: size;
+}
+
+.mv3--turned .mv3-body {
+  --inset-top: env(safe-area-inset-right, 0px);
+  --inset-right: env(safe-area-inset-bottom, 0px);
+  --inset-bottom: env(safe-area-inset-left, 0px);
+  --inset-left: env(safe-area-inset-top, 0px);
+  inset: 0 auto auto 100%;
+  width: 100cqh;
+  height: 100cqw;
+  transform: rotate(90deg);
+  transform-origin: 0 0;
+}
+
+/* The terms open upright: leave them for outside full screen. */
+.mv3--turned .mv3-aside {
+  display: none;
+}
+
+.mv3--full .mv3-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+.mv3--full .mv3-frame {
+  width: min(100cqw, 100cqh * 16 / 9);
+}
+
+.mv3--idle {
+  cursor: none;
+}
+
+.mv3--full .mv3-chrome {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  left: 0;
+  transition: opacity 0.3s ease;
+}
+
+.mv3--idle .mv3-chrome {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mv3-top {
+  top: 0;
+  padding: calc(0.75rem + var(--inset-top)) calc(1rem + var(--inset-right)) 1.5rem calc(1rem + var(--inset-left));
+  background: linear-gradient(rgb(0 0 0 / 0.7), transparent);
+}
+
+.mv3-title {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mv3--full .mv3-bar {
+  bottom: 0;
+  padding: 2rem calc(1rem + var(--inset-right)) calc(0.5rem + var(--inset-bottom)) calc(1rem + var(--inset-left));
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.78));
+}
+
+.mv3-fade-enter-active,
+.mv3-fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.mv3-fade-enter-from,
+.mv3-fade-leave-to {
+  opacity: 0;
+}
+</style>

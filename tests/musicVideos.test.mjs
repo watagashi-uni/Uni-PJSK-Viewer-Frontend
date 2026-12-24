@@ -89,6 +89,15 @@ test('a film subtitle lingers briefly but gives way to the next line', () => {
   assert.equal(t[1].until, 14 + timeline.LYRICS_LINGER_SEC)
 })
 
+test('lyrics mode: one line gives way to the next without a blank or a moment of both', () => {
+  const line = (start, end) => ({ start, end })
+  const t = timeline.subtitleTimeline([line(0, 4), line(5.2, 8.2), line(8, 12), line(10, 13), line(20, 22)])
+  assert.equal(t[0].until, 5.2, 'a short break keeps the line')
+  assert.equal(t[1].until, 8, 'a tail sung into the next line is cut')
+  assert.equal(t[2].until, 12, 'lines really sung together show together')
+  assert.equal(t[3].until, 13 + timeline.LYRICS_LINGER_SEC, 'a long break clears the picture')
+})
+
 test('the count-in goes out one dot at a time', () => {
   assert.equal(timeline.countInDots(3.5), 0)
   assert.equal(timeline.countInDots(3), 4)

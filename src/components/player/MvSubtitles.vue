@@ -10,7 +10,8 @@ import { splitRows, type RowAtom } from '@/utils/ktvRows'
 
 /**
  * Lyrics drawn over a video.
- * - lyrics: the line being sung, centred at the bottom, like film subtitles.
+ * - lyrics: the line being sung, centred at the bottom, like film subtitles. With `fill`, a line
+ *   timed by the word brightens word by word.
  * - ktv: karaoke rows. Lines take turns on an upper row (left) and a lower row (right); each
  *   fills in word by word as it is sung, and the next line waits in the row the last one left.
  *   A line too long for its row is cut into rows of its own (at a space where it has one),
@@ -26,6 +27,8 @@ const props = withDefaults(defineProps<{
    * panel: a pale panel of its own under a strip of cards, the rows in its middle.
    */
   placement?: 'over' | 'below' | 'float' | 'panel'
+  /** Lyrics mode: brighten word by word where the words are timed. */
+  fill?: boolean
   /** What goes under each line. */
   extra?: SubtitleExtra
   /** Readings over the kanji. */
@@ -41,7 +44,7 @@ const props = withDefaults(defineProps<{
   currentTime: number
   playing: boolean
   clock?: () => number
-}>(), { placement: 'over', extra: 'none', ruby: true, singerColors: true, showPerformers: false, trimStart: 0, clock: undefined, heading: '' })
+}>(), { placement: 'over', fill: false, extra: 'none', ruby: true, singerColors: true, showPerformers: false, trimStart: 0, clock: undefined, heading: '' })
 
 /** A line counts as started this much before its cue (a seek may read back a hair early). */
 const CUE_SLACK_SEC = 0.01
@@ -112,6 +115,11 @@ function edgeFor(colors: string[]): string | undefined {
   if (light < LIGHT_LUMINANCE) return undefined
   const mix = [0, 1, 2].map(i => Math.round((rgbs.reduce((sum, rgb) => sum + rgb[i]!, 0) / rgbs.length) * 0.3))
   return `rgb(${mix.join(', ')})`
+}
+
+/** The copies of a line in lyrics mode that lie over each other. Without units it is lit from the start. */
+function layersOf(line: SubLine): ('base' | 'top' | 'grad')[] {
+  return [...(line.timed ? ['base' as const] : []), 'top', ...(line.blend ? ['grad' as const] : [])]
 }
 
 const root = ref<HTMLElement>()
@@ -372,7 +380,7 @@ function visibleAt(time: number): number[] {
   for (const line of model.value) {
     if (props.mode === 'ktv') {
       if (time >= line.show - CUE_SLACK_SEC && time < line.hide) list.push(line.index)
-    } else if (time >= line.start - CUE_SLACK_SEC && time < line.until) {
+    } else if (time >= line.start - CUE_SLACK_SEC && time < line.until - CUE_SLACK_SEC) {
       list.push(line.index)
     }
   }
@@ -387,7 +395,7 @@ function collect() {
   painted = []
   plainLines = []
   const box = root.value
-  if (!box || props.mode !== 'ktv') return
+  if (!box || (props.mode !== 'ktv' && !props.fill)) return
   for (const el of box.querySelectorAll<HTMLElement>('[data-k]')) {
     const target = targets.get(Number(el.dataset.k))
     if (target) painted.push({ el, target })
@@ -452,7 +460,7 @@ watch(() => props.currentTime, () => {
 })
 
 // Other lines came on screen (or were drawn again): find what fills in them and bring it up to now.
-watch([shown, model, () => props.mode, () => props.ruby, () => props.extra], async () => {
+watch([shown, model, metrics, () => props.mode, () => props.ruby, () => props.extra], async () => {
   await nextTick()
   collect()
   tick(now())
@@ -506,12 +514,22 @@ onBeforeUnmount(() => {
       </div>
     </template>
 
-    <TransitionGroup v-else name="l-line" tag="div" class="l-stack">
-      <div v-for="line in stack" :key="line.index" class="l-line">
-        <span class="l-text" lang="ja"><template v-for="(run, r) in line.runs" :key="r"><ruby v-if="run.reading && ruby"><template v-for="piece in run.pieces" :key="piece.key">{{ piece.text }}</template><rt>{{ run.reading.text }}</rt></ruby><template v-else><template v-for="piece in run.pieces" :key="piece.key">{{ piece.text }}</template></template></template></span>
-        <span v-if="subOf(line)" class="l-sub" :lang="extra === 'romaji' ? 'ja-Latn' : 'zh-CN'">{{ subOf(line) }}</span>
+    <template v-else>
+      <span v-if="fill" ref="probe" class="l-probe">あ</span>
+      <!-- One line gives way to the next at once, as in film subtitles: a fade would leave a blank in between. -->
+      <div class="l-stack">
+        <div v-for="line in stack" :key="line.index" class="l-line">
+          <!-- In one place, as in KTV: the dimmed line underneath, the sung part of it on top, and over that the blend of several singers. -->
+          <template v-if="fill">
+            <span v-for="(runs, n) in rowsOf(line)" :key="n" class="l-text l-text--fill" :class="{ 'l-text--plain': !line.timed }" lang="ja">
+              <span v-for="layer in layersOf(line)" :key="layer" class="l-layer" :class="`l-layer--${layer}`" :aria-hidden="layer === 'grad' || (layer === 'base' && line.timed) || undefined"><template v-for="(run, r) in runs" :key="r"><ruby v-if="run.reading && ruby"><template v-for="piece in run.pieces" :key="piece.key"><span class="l-cell" :data-k="layer !== 'base' && line.timed ? piece.key : undefined" :class="{ 'l-cell--painted': piece.paint, 'l-cell--blend': isBlend(piece.paint) }" :style="paintStyle(piece.paint)"><template v-if="piece.chars"><template v-for="(ch, c) in piece.chars" :key="c"><br v-if="ch === '\n'"><span v-else class="l-ch">{{ ch }}</span></template></template><template v-else>{{ piece.text }}</template></span></template><rt><span class="l-cell" :data-k="layer !== 'base' && line.timed ? run.reading.key : undefined" :class="{ 'l-cell--painted': run.reading.paint, 'l-cell--blend': isBlend(run.reading.paint) }" :style="paintStyle(run.reading.paint)"><template v-if="run.reading.chars"><template v-for="(ch, c) in run.reading.chars" :key="c"><br v-if="ch === '\n'"><span v-else class="l-ch">{{ ch }}</span></template></template><template v-else>{{ run.reading.text }}</template></span></rt></ruby><template v-else><template v-for="piece in run.pieces" :key="piece.key"><span class="l-cell" :data-k="layer !== 'base' && line.timed ? piece.key : undefined" :class="{ 'l-cell--painted': piece.paint, 'l-cell--blend': isBlend(piece.paint) }" :style="paintStyle(piece.paint)"><template v-if="piece.chars"><template v-for="(ch, c) in piece.chars" :key="c"><br v-if="ch === '\n'"><span v-else class="l-ch">{{ ch }}</span></template></template><template v-else>{{ piece.text }}</template></span></template></template></template></span>
+            </span>
+          </template>
+          <span v-else class="l-text" lang="ja"><template v-for="(run, r) in line.runs" :key="r"><ruby v-if="run.reading && ruby"><template v-for="piece in run.pieces" :key="piece.key">{{ piece.text }}</template><rt>{{ run.reading.text }}</rt></ruby><template v-else><template v-for="piece in run.pieces" :key="piece.key">{{ piece.text }}</template></template></template></span>
+          <span v-if="subOf(line)" class="l-sub" :lang="extra === 'romaji' ? 'ja-Latn' : 'zh-CN'">{{ subOf(line) }}</span>
+        </div>
       </div>
-    </TransitionGroup>
+    </template>
   </div>
 </template>
 
@@ -537,7 +555,17 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.6cqw;
+  gap: max(0.6cqw, 5px);
+}
+
+/* The lettering at its size, measured to tell how much of a line fits in a row. */
+.l-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-weight: 700;
+  line-height: 1;
+  visibility: hidden;
 }
 
 .l-line {
@@ -551,6 +579,69 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
+/* Room between the letters: the outline of each is drawn over the one before it. */
+.l-probe,
+.l-text--fill {
+  letter-spacing: 0.07em;
+}
+
+.l-probe {
+  font-size: max(calc(var(--mvs-scale) * 2.9cqw), calc(var(--mvs-scale) * 13px));
+}
+
+.l-text.l-text--fill {
+  display: grid;
+  color: #8891a5;
+}
+
+.l-layer {
+  grid-area: 1 / 1;
+}
+
+.l-layer--top {
+  color: #fff;
+}
+
+.l-cell {
+  display: inline-block;
+  white-space: pre;
+}
+
+.l-text--plain .l-cell {
+  display: inline;
+  white-space: pre-line;
+}
+
+.l-ch {
+  display: inline-block;
+  white-space: pre;
+}
+
+/* In the singer's colour, with the outline that suits it; a neutral white keeps the dark one. */
+.l-layer--top .l-cell--painted {
+  color: var(--c, #fff);
+  -webkit-text-stroke-color: var(--e, #fff);
+}
+
+/* Only fills the letters, see the blend in KTV. */
+.l-text .l-layer--grad,
+.l-text .l-layer--grad rt {
+  color: transparent;
+  -webkit-text-stroke: 0 transparent;
+  text-shadow: none;
+}
+
+.l-layer--grad .l-cell--blend .l-ch {
+  background-image: var(--g);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.l-text--fill:not(.l-text--plain) .l-layer--top .l-cell,
+.l-text--fill:not(.l-text--plain) .l-layer--grad .l-cell {
+  clip-path: inset(-0.6em calc((1 - var(--p, 0)) * (100% + 0.3em) - 0.15em) -0.6em -0.15em);
+}
+
 .l-text {
   color: #fff;
   font-weight: 700;
@@ -561,32 +652,30 @@ onBeforeUnmount(() => {
 }
 
 .l-text rt {
+  margin-bottom: 0.1em;
   font-size: 0.45em;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  /* Else as thick as on the text below, which clogs letters this small. */
+  -webkit-text-stroke-width: 0.2em;
+}
+
+.l-text ruby {
+  ruby-align: space-around;
+}
+
+.l-text--fill + .l-text--fill {
+  margin-top: 0.12em;
 }
 
 .l-sub {
-  margin-top: 0.15em;
+  margin-top: 0.3em;
   color: #fff;
   font-size: 0.66em;
   font-weight: 600;
   white-space: pre-line;
   -webkit-text-stroke: 0.14em rgb(0 0 0 / 0.68);
   paint-order: stroke fill;
-}
-
-.l-line-enter-active {
-  transition: opacity 0.18s ease, transform 0.18s ease;
-}
-
-.l-line-leave-active {
-  position: absolute;
-  opacity: 0;
-}
-
-.l-line-enter-from {
-  opacity: 0;
-  transform: translateY(0.25em);
 }
 
 /* ----- KTV ----- */
@@ -918,6 +1007,7 @@ onBeforeUnmount(() => {
 }
 
 @media (forced-colors: active) {
+  .l-layer--grad,
   .k-layer--top,
   .k-layer--grad {
     display: none;

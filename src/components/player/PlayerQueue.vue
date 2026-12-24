@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { GripVertical, ListX, Shuffle, X } from 'lucide-vue-next'
+import { GripVertical, ListMusic, ListPlus, ListX, Shuffle, X } from 'lucide-vue-next'
 import { usePlayerStore } from '@/stores/player'
+import { usePlaylistDialog } from '@/composables/usePlaylists'
 import { useSingerAvatars } from '@/composables/useSingerAvatars'
 import SingerAvatars from '@/components/player/SingerAvatars.vue'
 import ZhText from '@/components/ZhText.vue'
 
 const player = usePlayerStore()
+const playlists = usePlaylistDialog()
 const { trackAvatars } = useSingerAvatars()
 
 const list = ref<HTMLElement>()
@@ -85,7 +87,13 @@ function rowStyle(index: number) {
         <h2 class="queue-title">播放队列</h2>
         <p class="queue-count">共 {{ player.queue.length }} 首<template v-if="upcomingCount"> · 待播 {{ upcomingCount }} 首</template></p>
       </div>
-      <div class="flex shrink-0 items-center gap-1">
+      <div class="flex flex-wrap items-center justify-end gap-1">
+        <button class="queue-action" title="播放或编辑保存的歌单" @click="playlists.open()">
+          <ListMusic class="h-3.5 w-3.5" /> 歌单
+        </button>
+        <button class="queue-action" :disabled="!player.queue.length" title="把整个队列存成歌单" @click="playlists.add(player.queue)">
+          <ListPlus class="h-3.5 w-3.5" /> 存为歌单
+        </button>
         <button class="queue-action" :disabled="upcomingCount < 2" title="打乱待播顺序" @click="player.shuffleUpcoming()">
           <Shuffle class="h-3.5 w-3.5" /> 随机
         </button>

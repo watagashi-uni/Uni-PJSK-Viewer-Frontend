@@ -82,6 +82,31 @@ export const useOAuthStore = defineStore('oauth', () => {
         }
     }
 
+    // Another tab signed in, refreshed or signed out: follow it, or this tab would go on with an old token.
+    window.addEventListener('storage', (event) => {
+        if (event.key !== TOKEN_STORAGE_KEY) return
+        tokensByUserId.value = {}
+        initialize()
+    })
+
+    /** A token from the saved copy of the accounts, or null to drop it. */
+    function setTokenForUser(userId: string, token: StoredOAuthToken | null) {
+        if (!token) {
+            clearTokensForUser(userId)
+            return
+        }
+        const current = tokensByUserId.value[userId]
+        if (current?.accessToken === token.accessToken && current.refreshToken === token.refreshToken && current.expiresAt === token.expiresAt) return
+        tokensByUserId.value[userId] = normalizeStoredToken(token)
+        saveTokensToStorage()
+    }
+
+    // Hooks of the account sync (stores/accountSync.ts), which imports this store.
+    let runBeforeRefresh: (() => Promise<void>) | null = null
+    let runAfterRefresh: (() => void) | null = null
+    function beforeRefresh(run: () => Promise<void>) { runBeforeRefresh = run }
+    function afterRefresh(run: () => void) { runAfterRefresh = run }
+
     function clearTokens() {
         tokensByUserId.value = {}
         localStorage.removeItem(TOKEN_STORAGE_KEY)
@@ -236,6 +261,13 @@ export const useOAuthStore = defineStore('oauth', () => {
 
     async function refreshAccessToken(userId: string) {
         ensureClientId()
+        if (runBeforeRefresh) {
+            const held = tokensByUserId.value[userId]?.accessToken
+            await runBeforeRefresh()
+            const latest = tokensByUserId.value[userId]
+            // Another device refreshed it meanwhile: use that one.
+            if (latest?.accessToken && latest.accessToken !== held && (latest.expiresAt ?? 0) > Date.now() + 30_000) return
+        }
         const tokenData = tokensByUserId.value[userId]
         if (!tokenData?.refreshToken) {
             clearTokensForUser(userId)
@@ -262,6 +294,7 @@ export const useOAuthStore = defineStore('oauth', () => {
             throw createOAuthError(desc, res.status, payload?.error)
         }
         saveTokenPayload(userId, payload)
+        runAfterRefresh?.()
     }
 
     async function refreshAccessTokenOnce(userId: string) {
@@ -325,8 +358,12 @@ export const useOAuthStore = defineStore('oauth', () => {
     }
 
     return {
+        tokens: tokensByUserId,
         hasToken,
         hasTokenForUser,
+        setTokenForUser,
+        beforeRefresh,
+        afterRefresh,
         initialize,
         clearTokens,
         clearTokensForUser,

@@ -151,6 +151,19 @@ export const useAccountStore = defineStore('account', () => {
         }
     }
 
+    // Another tab changed the list: follow it, or this tab would write its old list back.
+    window.addEventListener('storage', (event) => {
+        if (event.key !== STORAGE_KEY) return
+        try {
+            accounts.value = JSON.parse(event.newValue || '[]')
+        } catch {
+            return
+        }
+        for (const { userId } of accounts.value) {
+            if (!profileCaches.value[userId] && !suiteCaches.value[userId]) void loadDataForUser(userId)
+        }
+    })
+
     async function migrateLocalStorageToIDB() {
         try {
             const db = await dbPromise

@@ -9,6 +9,7 @@ import { loadZhStory, peekZhStorySource, type ZhStory, type ZhStorySource } from
 import { useMasterStore } from '@/stores/master'
 import { useSettingsStore } from '@/stores/settings'
 import { usePlayerStore } from '@/stores/player'
+import { useStoryPositions } from '@/composables/useSyncedPreferences'
 import ZhText from '@/components/ZhText.vue'
 import { timeoutSignal } from '@/utils/abortSignal'
 
@@ -116,12 +117,18 @@ let sourceUrl = ''
 function savePosition() {
   try { localStorage.setItem(`story-snippet:v1:${props.scenarioId}`, String(snippet.value)) } catch { /* Storage is optional. */ }
 }
+/** Where the person stopped goes along to their other browsers; noted on leaving, not on every line. */
+const positions = useStoryPositions()
+function keepPosition(scenarioId = props.scenarioId) {
+  if (scenario.value) positions.set(scenarioId, snippet.value)
+}
 function restorePosition() {
   try {
+    const kept = positions.get(props.scenarioId)
     const stored = localStorage.getItem(`story-snippet:v1:${props.scenarioId}`)
     // 旧版按台词行保存；都没有时从头播放，保留开场的字幕卡和全屏旁白
     const oldLine = localStorage.getItem(`story-position:v1:${props.scenarioId}`)
-    const value = stored !== null ? Number(stored) : oldLine !== null ? (frames.value[Number(oldLine) || 0]?.snippetIndex || 0) : 0
+    const value = kept !== undefined ? kept : stored !== null ? Number(stored) : oldLine !== null ? (frames.value[Number(oldLine) || 0]?.snippetIndex || 0) : 0
     snippet.value = Number.isFinite(value) ? Math.max(0, Math.min((scenario.value?.Snippets.length || 1) - 1, Math.floor(value))) : 0
   } catch { snippet.value = 0 }
 }
@@ -271,7 +278,7 @@ function keydown(event: KeyboardEvent) {
   if (event.key === ' ') toggleAuto()
 }
 function visibility() {
-  if (document.hidden) { destroyPlayer(); auto.value = false }
+  if (document.hidden) { keepPosition(); destroyPlayer(); auto.value = false }
   else if (scenario.value && mode.value === 'stage') void mountPlayer()
 }
 async function copyScript() {
@@ -289,9 +296,11 @@ watch(showZh, () => { void loadZh() })
 watch(() => settings.hideAiTranslation, hide => { if (!hide && zhState.value === 'skipped') void loadZh() })
 watch(zhActive, () => { overlay?.setStory(zhActive.value ? zhStory.value : null) })
 watch(zhStory, () => { if (zhActive.value) overlay?.setStory(zhStory.value) })
+watch(() => props.scenarioId, (_id, old) => keepPosition(old))
 watch(() => [props.scenarioId, ...props.scenarioUrls], () => { void load() })
 onMounted(() => { void load(); window.addEventListener('keydown', keydown); document.addEventListener('visibilitychange', visibility) })
 onBeforeUnmount(() => {
+  keepPosition()
   disposed = true; requestAbort?.abort(); destroyPlayer()
   window.removeEventListener('keydown', keydown); document.removeEventListener('visibilitychange', visibility)
 })

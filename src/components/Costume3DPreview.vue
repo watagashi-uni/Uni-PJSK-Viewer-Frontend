@@ -18,7 +18,7 @@ let preconnectAdded = false
  * - registry 标记 missing 的早期部件同样视为不可用。
  */
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
-import { Box, RotateCcw, Maximize2, Minimize2 } from 'lucide-vue-next'
+import { Box, Check, RotateCcw, Maximize2, Minimize2, Save } from 'lucide-vue-next'
 import type { Haruki3DKernel } from 'alone-3d-engine'
 import { useMasterStore } from '@/stores/master'
 import { COSTUME_3D_BASE_URL, isWebGL2Supported, loadCostumeContent, onCostumeDownload } from '@/utils/haruki3d'
@@ -30,6 +30,8 @@ import {
 import type { CostumePart, CostumeColorVariant } from '@/types/costume'
 import { trackEvent } from '@/utils/analytics'
 import { useCharacterName } from '@/composables/useCharacterName'
+import { useSavedOutfits } from '@/composables/useSavedOutfits'
+import { describeOutfit, type OutfitChoice } from '@/utils/savedOutfits'
 import ZhText from '@/components/ZhText.vue'
 
 interface Character {
@@ -216,6 +218,44 @@ async function buildRecipe() {
   }
 }
 
+// 保存衣装：记下画面里实际穿着的部件（没选的部位是补上的默认部件），换台设备或在别的页面也能照样穿上
+const { save, find } = useSavedOutfits()
+const worn = ref<OutfitChoice | null>(null)
+const isSaved = computed(() => worn.value !== null && find(worn.value) !== undefined)
+const saveBusy = ref(false)
+const saveMessage = ref('')
+watch(worn, () => { saveMessage.value = '' })
+
+function choiceOf(recipe: Awaited<ReturnType<typeof buildRecipe>>): OutfitChoice {
+  return {
+    characterId: props.characterId,
+    unit: effectiveUnit.value,
+    body: recipe.bodyFromCostume3dId ?? recipe.bodyCostume3dId,
+    head: recipe.headOptionalCostume3dId ?? recipe.headCostume3dId,
+    hair: recipe.hairCostume3dId,
+    ...(recipe.bodyFromCharacterId && recipe.bodyFromUnit ? { bodyFrom: { characterId: recipe.bodyFromCharacterId, unit: recipe.bodyFromUnit } } : {}),
+  }
+}
+
+async function saveOutfit() {
+  const choice = worn.value
+  if (!choice || saveBusy.value || isSaved.value) return
+  saveBusy.value = true
+  try {
+    const content = await loadCostumeContent()
+    const [rows, bodyRows] = await Promise.all([choice.characterId, choice.bodyFrom?.characterId ?? choice.characterId].map(id => content.provideMasterData(id)))
+    const described = describeOutfit(choice, rows!, bodyRows!)
+    if (!described) throw new Error('这套衣装缺少模型资料，无法保存')
+    const { costumeName, ...outfit } = described
+    saveMessage.value = save({ ...outfit, name: costumeName || '未命名衣装' }) ?? '已保存，可以在「衣装自由搭配」页找到'
+    trackEvent('costume-save', { from: previewSource })
+  } catch (error) {
+    saveMessage.value = error instanceof Error ? error.message : '保存失败，请重试'
+  } finally {
+    saveBusy.value = false
+  }
+}
+
 async function loadContextData() {
   const [charactersData, characterRolesData] = await Promise.all([
     masterStore.getMaster<Character>('gameCharacters'),
@@ -251,12 +291,14 @@ async function applyRecipe() {
   const generation = ++recipeLoadGeneration
   isBusy.value = true
   errorMsg.value = ''
+  worn.value = null
   beginProgress()
   try {
     const recipe = await buildRecipe()
     if (generation !== recipeLoadGeneration || kernel !== activeKernel) return
     await activeKernel.load(recipe)
     if (generation !== recipeLoadGeneration || kernel !== activeKernel) return
+    worn.value = choiceOf(recipe)
     syncPlayState()
     // 刚加载完的头一两帧是初始姿势，等动作开始再揭开遮罩；没有在播放时不用等
     for (let i = 0; i < 3 && viewerInView && !document.hidden; i++) await nextFrame()
@@ -553,6 +595,11 @@ onBeforeUnmount(() => {
         <button class="btn btn-xs btn-outline" :aria-pressed="archiveBackground" :disabled="isBusy || backgroundBusy" @click="toggleArchiveBackground">
           {{ backgroundBusy ? '正在加载背景…' : archiveBackground ? '隐藏原版背景' : '显示原版背景' }}
         </button>
+        <button class="btn btn-xs btn-outline gap-1" :disabled="!worn || isSaved || saveBusy" @click="saveOutfit">
+          <Check v-if="isSaved" class="w-3.5 h-3.5" />
+          <Save v-else class="w-3.5 h-3.5" />
+          {{ isSaved ? '已保存' : '保存衣装' }}
+        </button>
         <label v-if="props.motionRole === undefined && motionOptions.length" class="flex items-center gap-2 text-xs">
           展示动作
           <select v-model="selectedMotionRole" aria-label="展示动作来源" class="select select-bordered select-xs w-48" :disabled="isBusy">
@@ -561,6 +608,7 @@ onBeforeUnmount(() => {
           </select>
         </label>
       </div>
+      <p v-if="saveMessage" role="status" class="text-xs text-base-content/70 mb-3">{{ saveMessage }}</p>
       <p v-if="backgroundError" role="status" class="text-xs text-error mb-3">{{ backgroundError }}</p>
 
       <!-- 画布。CSS 全屏时 Teleport 到 body：详情页卡片的入场动画会在祖先留下
