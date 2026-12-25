@@ -24,6 +24,22 @@ export interface SearchEntry {
   hiddenUntil: number
   /** 用于 #123 这样按编号查找；没有编号时为 -1 */
   num: number
+  /** 玩家常用的别名，目前只有歌曲有 */
+  aliases?: AliasList
+  /** 只出现在搜索结果里：靠这个别名匹配到的 */
+  matchedAlias?: string
+}
+
+export interface AliasList {
+  /** 别名原文，用来显示 */
+  names: readonly string[]
+  /** 归一化后每行一个，行的顺序与 names 相同，首尾也各有一个换行 */
+  text: string
+}
+
+export interface AliasMatch {
+  name: string
+  level: 'exact' | 'prefix' | 'inside'
 }
 
 export interface SearchOptions {
@@ -64,6 +80,36 @@ export function joinSearchText(parts: readonly (string | null | undefined)[]): s
   return lines.join('\n')
 }
 
+export function buildAliasList(raw: readonly string[]): AliasList {
+  const byText = new Map<string, string>()
+  for (const name of raw) {
+    const text = normalizeSearchText(name).replace(/\s+/g, ' ')
+    if (text && !byText.has(text)) byText.set(text, name)
+  }
+  return { names: [...byText.values()], text: `\n${[...byText.keys()].join('\n')}\n` }
+}
+
+/**
+ * 找出最贴近的一个别名；query 需要先归一化。
+ * 别名数量多又短，只输入一个字时必须完全相同，否则几乎什么歌都会被匹配到。
+ */
+export function matchAlias(list: AliasList, query: string): AliasMatch | null {
+  if (!query) return null
+  const at = (needle: string, level: AliasMatch['level'], lineOffset: number): AliasMatch | null => {
+    const found = list.text.indexOf(needle)
+    if (found < 0) return null
+    let line = lineOffset
+    for (let i = 0; i < found; i++) if (list.text.charCodeAt(i) === 10) line++
+    return { name: list.names[line] ?? '', level }
+  }
+  const exact = at(`\n${query}\n`, 'exact', 0)
+  if (exact || [...query].length < 2) return exact
+  return at(`\n${query}`, 'prefix', 0) ?? at(query, 'inside', -1)
+}
+
+/** 与 scoreEntry 的分数一起排序：完全相同的别名仅次于名称和编号，部分匹配排在名称之后 */
+const ALIAS_SCORES: Record<AliasMatch['level'], number> = { exact: 90, prefix: 50, inside: 42 }
+
 function scoreEntry(entry: SearchEntry, query: string, tokens: readonly string[], numeric: number): number {
   if (numeric >= 0 && entry.num === numeric) return 95
   const keys = entry.keys
@@ -102,13 +148,17 @@ export function searchEntries(entries: readonly SearchEntry[], rawQuery: string,
   const textQuery = query.startsWith('#') ? query.slice(1) : query
   if (!textQuery) return { items: [], total: 0 }
 
-  const matched: { entry: SearchEntry; score: number }[] = []
+  const matched: { entry: SearchEntry; score: number; alias?: string }[] = []
   for (const entry of entries) {
     if (!options.showSpoilers && entry.hiddenUntil > options.now) continue
     const score = scoreEntry(entry, textQuery, tokens, numeric)
-    if (score > 0) matched.push({ entry, score })
+    // 「#123」只按编号找，不看别名
+    const alias = entry.aliases && textQuery === query ? matchAlias(entry.aliases, query) : null
+    if (alias && ALIAS_SCORES[alias.level] > score) matched.push({ entry, score: ALIAS_SCORES[alias.level], alias: alias.name })
+    else if (score > 0) matched.push({ entry, score })
   }
 
   matched.sort((a, b) => b.score - a.score || b.entry.order - a.entry.order)
-  return { items: matched.slice(0, options.limit).map(match => match.entry), total: matched.length }
+  const items = matched.slice(0, options.limit).map(({ entry, alias }) => (alias ? { ...entry, matchedAlias: alias } : entry))
+  return { items, total: matched.length }
 }

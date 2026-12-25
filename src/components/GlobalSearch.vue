@@ -495,7 +495,7 @@ function sourceNames(sources: readonly SearchSource[]): string {
           </template>
 
           <p class="gs__tip">
-            支持译名、日文读音和罗马音；输入 <span class="num font-medium text-base-content/70">#225</span> 这样的编号可以直接找到对应条目。
+            支持译名、歌曲别名、日文读音和罗马音；输入 <span class="num font-medium text-base-content/70">#225</span> 这样的编号可以直接找到对应条目。
           </p>
         </template>
 
@@ -537,7 +537,10 @@ function sourceNames(sources: readonly SearchSource[]): string {
                     <template v-else>{{ part }}</template>
                   </template>
                 </span>
-                <span v-if="entry.sub" class="block truncate text-xs text-base-content/55">{{ entry.sub }}</span>
+                <span v-if="entry.matchedAlias || entry.sub" class="block truncate text-xs text-base-content/55">
+                  <span v-if="entry.matchedAlias" class="text-primary">别名：{{ entry.matchedAlias }}</span>
+                  <template v-if="entry.matchedAlias && entry.sub"> · </template>{{ entry.sub }}
+                </span>
               </span>
               <span v-if="entry.meta" class="gs__meta">{{ entry.meta }}</span>
               <CornerDownLeft class="gs__enter h-3.5 w-3.5" />
@@ -556,7 +559,7 @@ function sourceNames(sources: readonly SearchSource[]): string {
           <div v-if="!visibleGroups.length && !loadingSources.length" class="empty-state">
             <Search />
             <p>没有找到和「{{ debounced }}」有关的内容</p>
-            <p class="text-xs">可以换成译名、日文原名、读音，或者用 #编号 查找</p>
+            <p class="text-xs">可以换成译名、别名、日文原名、读音，或者用 #编号 查找</p>
           </div>
         </template>
       </div>

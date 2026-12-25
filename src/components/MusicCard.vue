@@ -14,6 +14,8 @@ const props = defineProps<{
   id: number
   title: string
   translation?: string
+  // 搜索时靠这个别名匹配到的
+  matchedAlias?: string
   isLeak?: boolean
   isLimitedTime?: boolean
   isExpired?: boolean
@@ -130,6 +132,9 @@ function selectArtist() {
         </h3>
         <p v-if="translation" class="text-xs text-base-content/60 mt-0.5 line-clamp-1" :title="translation">
           {{ translation }}
+        </p>
+        <p v-if="matchedAlias" class="text-xs text-primary mt-0.5 line-clamp-1" :title="matchedAlias">
+          别名：{{ matchedAlias }}
         </p>
       </div>
 

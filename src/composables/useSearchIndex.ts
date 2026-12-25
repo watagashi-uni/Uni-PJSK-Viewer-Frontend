@@ -1,6 +1,7 @@
 import { displayImageUrl } from '@/utils/derivedAssets'
 import { reactive, shallowReactive, toRaw, watch } from 'vue'
 import { masterApiBaseUrl } from '@/api/masterClient'
+import { useMusicAliases } from '@/composables/useMusicAliases'
 import { useMasterStore } from '@/stores/master'
 import { useSettingsStore } from '@/stores/settings'
 import { useTranslationStore } from '@/stores/translations'
@@ -352,6 +353,22 @@ async function buildVirtualLives(): Promise<SearchEntry[]> {
   })
 }
 
+// ---------------------------------------------------------------- 歌曲别名
+
+const musicAliases = useMusicAliases()
+
+function withAliases(musics: SearchEntry[]): SearchEntry[] {
+  const lists = musicAliases.lists.value
+  if (!lists) return musics
+  return musics.map((entry) => {
+    const aliases = lists.get(entry.num)
+    return aliases ? { ...entry, aliases } : entry
+  })
+}
+
+// 歌曲不等别名，先能搜到；别名下载好后再补上
+watch(musicAliases.lists, () => { entries.music = withAliases(entries.music) })
+
 const BUILDERS: Record<SearchSource, () => Promise<SearchEntry[]>> = {
   character: buildCharacters,
   music: buildMusics,
@@ -386,7 +403,7 @@ function load(source: SearchSource): void {
     .then((built) => {
       // 加载期间 master 版本或译名设置变了，这份结果作废
       if (signature !== builtSignature) return
-      entries[source] = built
+      entries[source] = source === 'music' ? withAliases(built) : built
       states[source] = 'ready'
     })
     .catch((error) => {
@@ -401,6 +418,7 @@ export function useSearchIndex() {
   function ensureBasics(): void {
     resetIfStale()
     for (const source of TIER_ONE) load(source)
+    musicAliases.ensure()
   }
   /** 开始输入时调用：加载全部 */
   function ensureAll(): void {

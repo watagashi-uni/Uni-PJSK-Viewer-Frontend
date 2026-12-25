@@ -14,6 +14,12 @@ export interface Release {
  */
 export const releases: Release[] = [
   {
+    version: '2.24.1', date: '2026-12-25', title: '可以用别名搜歌',
+    changes: [
+      '全站搜索和歌曲列表的搜索框支持歌曲别名，例如搜「虾」能找到「独りんぼエンヴィー」；靠别名找到的歌会标出是哪个别名。别名每天更新一次。',
+    ],
+  },
+  {
     version: '2.24.0', date: '2026-12-24', title: '可以保存衣装和歌单，登录后在不同设备上同步',
     changes: [
       '「个人信息」页把登录和游戏账号分成了两部分：上面登录 UniPJSK 账号（和 kndbot 网站是同一个），下面添加游戏账号。',

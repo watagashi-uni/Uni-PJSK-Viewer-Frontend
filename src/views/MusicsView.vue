@@ -79,6 +79,8 @@ import PlayLevel from '@/components/PlayLevel.vue'
 import Pagination from '@/components/Pagination.vue'
 import AssetImage from '@/components/AssetImage.vue'
 import { toRomaji } from '@/utils/kanaToRomaji'
+import { matchAlias, normalizeSearchText, type AliasMatch } from '@/utils/globalSearch'
+import { useMusicAliases } from '@/composables/useMusicAliases'
 import AccountSelector from '@/components/AccountSelector.vue'
 import { APPEND_GRADIENT, DIFFICULTY_COLORS, difficultyBackground } from '@/utils/difficulty'
 import { playLevelSortKey } from '@/utils/playLevel'
@@ -950,22 +952,36 @@ function getMusicSearchScore(music: Music, rawQuery: string, searchEntry?: Music
   return bestFuzzyScore >= threshold ? bestFuzzyScore : 0
 }
 
+// 与 getMusicSearchScore 的分数对应：名称部分匹配为 2–2.5，读音 2.1，模糊匹配低于 2
+const ALIAS_MATCH_SCORES: Record<AliasMatch['level'], number> = { exact: 2.4, prefix: 2.05, inside: 2 }
+const musicAliases = useMusicAliases()
+watch(searchText, (text) => { if (text.trim()) musicAliases.ensure() }, { immediate: true })
+
+/** 没有输入关键词时为 null；alias 是匹配到的别名，靠名称、作曲等匹配到时为空 */
+const searchMatches = computed(() => {
+  const query = searchText.value.trim()
+  if (!query) return null
+  const index = musicSearchIndex.value
+  const aliasLists = musicAliases.lists.value
+  const aliasQuery = normalizeSearchText(query)
+  const matches = new Map<number, { score: number; alias: string }>()
+  for (const music of visibleBaseMusics.value) {
+    const score = getMusicSearchScore(music, query, index.get(music.id))
+    const aliasList = aliasLists?.get(music.id)
+    const alias = aliasList ? matchAlias(aliasList, aliasQuery) : null
+    const aliasScore = alias ? ALIAS_MATCH_SCORES[alias.level] : 0
+    if (alias && aliasScore > score) matches.set(music.id, { score: aliasScore, alias: alias.name })
+    else if (score > 0) matches.set(music.id, { score, alias: '' })
+  }
+  return matches
+})
+
 // 过滤和排序
 const filteredMusics = computed(() => {
   let result = [...visibleBaseMusics.value]
   const resultsMap = musicResultsMap.value
-  const searchScores = new Map<number, number>()
-
-  const query = searchText.value.trim()
-  if (query) {
-    const index = musicSearchIndex.value
-    result = result.filter(m => {
-      const score = getMusicSearchScore(m, query, index.get(m.id))
-      if (score <= 0) return false
-      searchScores.set(m.id, score)
-      return true
-    })
-  }
+  const matches = searchMatches.value
+  if (matches) result = result.filter(m => matches.has(m.id))
 
   if (selectedArtist.value) {
     result = result.filter(m => m.composer === selectedArtist.value)
@@ -1023,8 +1039,8 @@ const filteredMusics = computed(() => {
   }
 
   result.sort((a, b) => {
-    if (searchScores.size > 0) {
-      const searchCmp = (searchScores.get(b.id) || 0) - (searchScores.get(a.id) || 0)
+    if (matches) {
+      const searchCmp = (matches.get(b.id)?.score || 0) - (matches.get(a.id)?.score || 0)
       if (searchCmp !== 0) return searchCmp
     }
 
@@ -1380,7 +1396,7 @@ watch(totalPages, (pages) => {
 
 <template>
   <div>
-    <PageHeader title="歌曲" description="按歌名、译名、作曲者或读音查找，可以按难度、分类筛选，也能直接试听。" class="mb-5">
+    <PageHeader title="歌曲" description="按歌名、译名、别名、作曲者或读音查找，可以按难度、分类筛选，也能直接试听。" class="mb-5">
       <template #icon><MusicIcon /></template>
       <template #actions>
         <div class="flex flex-wrap items-center gap-1">
@@ -1420,7 +1436,7 @@ watch(totalPages, (pages) => {
             ref="searchInputRef"
             v-model="searchText"
             type="search"
-            placeholder="歌名 / 译名 / 作曲 / 读音"
+            placeholder="歌名 / 译名 / 别名 / 作曲 / 读音"
             aria-label="搜索歌曲"
             class="input input-bordered w-full pl-10 input-sm"
             @input="clearArtistFilter"
@@ -1922,6 +1938,7 @@ watch(totalPages, (pages) => {
                   <RouterLink :to="`/musics/${music.id}`" class="hover:text-primary">
                     <div class="font-medium truncate max-w-[200px] lg:max-w-[400px]">{{ musicMainTitle(music) }}</div>
                     <div v-if="getTranslation(music)" class="text-xs text-base-content/50 truncate max-w-[200px] lg:max-w-[400px]">{{ getTranslation(music) }}</div>
+                    <div v-if="searchMatches?.get(music.id)?.alias" class="text-xs text-primary truncate max-w-[200px] lg:max-w-[400px]">别名：{{ searchMatches.get(music.id)?.alias }}</div>
                   </RouterLink>
                   <div class="flex items-center gap-1 mt-1">
                     <button
@@ -1992,6 +2009,7 @@ watch(totalPages, (pages) => {
               <RouterLink :to="`/musics/${music.id}`" class="hover:text-primary">
                 <div class="font-medium truncate text-sm leading-tight">{{ musicMainTitle(music) }}</div>
                 <div v-if="getTranslation(music)" class="text-xs text-base-content/50 truncate leading-tight">{{ getTranslation(music) }}</div>
+                <div v-if="searchMatches?.get(music.id)?.alias" class="text-xs text-primary truncate leading-tight">别名：{{ searchMatches.get(music.id)?.alias }}</div>
               </RouterLink>
               
               <div class="flex items-center gap-1 mt-0.5 mb-1">
@@ -2069,6 +2087,7 @@ watch(totalPages, (pages) => {
             :key="music.id"
             :title="musicMainTitle(music)"
             :translation="getTranslation(music)"
+            :matched-alias="searchMatches?.get(music.id)?.alias"
             :composer="music.composer"
             :assetbundle-name="music.assetbundleName"
             :difficulties="musicDifficultiesMap[music.id] || EMPTY_OBJ"
