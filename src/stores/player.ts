@@ -1,6 +1,6 @@
 import { displayImageUrl, originalAudioUrl, playbackAudioUrl } from '@/utils/derivedAssets'
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
 import { useMasterStore } from '@/stores/master'
 import { trackEvent } from '@/utils/analytics'
@@ -68,6 +68,10 @@ export const usePlayerStore = defineStore('player', () => {
   const muted = ref(false)
   const repeat = ref<RepeatMode>('off')
   const nowPlayingOpen = ref(false)
+  /** The rendition a 3D MV is open on. */
+  const stage = shallowRef<PlayerTrackInfo | null>(null)
+  /** It plays, and needs all the device has: whatever else moves with the music stands still, unless the full-screen view covers it. */
+  const stageOnly = computed(() => !!stage.value && !nowPlayingOpen.value && isCurrent(stage.value.musicId, stage.value.vocalId))
   /** What sits beside the artwork in the full-screen view. */
   const nowPlayingPanel = ref<'none' | 'lyrics' | 'queue' | 'mv'>('lyrics')
   /** The reader wants lyrics in a column beside the page while browsing. */
@@ -679,7 +683,7 @@ export const usePlayerStore = defineStore('player', () => {
 
   return {
     queue, index, current, upcoming, hasNext,
-    isPlaying, isBuffering, isLoaded, hasError, currentTime, duration, volume, muted, repeat, nowPlayingOpen, nowPlayingPanel,
+    isPlaying, isBuffering, isLoaded, hasError, currentTime, duration, volume, muted, repeat, nowPlayingOpen, nowPlayingPanel, stage, stageOnly,
     lyricsSidebarOpen, lyricsSidebarShown, toggleLyrics,
     audioUrl, coverUrl, isCurrent, isCurrentLive, sampleTime,
     play, pause, toggle, seek, playFrom, skip, next, previous, setVolume, toggleMute, cycleRepeat,

@@ -20,9 +20,9 @@ import type { SubtitleExtra } from '@/utils/musicVideos'
 import type { PlayerTrackInfo } from '@/utils/playerTracks'
 import type { OutfitRole } from '@/utils/savedOutfits'
 import { characterIconUrl } from '@/utils/units'
+import LiveScrubber from '@/components/player/LiveScrubber.vue'
 import Mv3dCastPanel from '@/components/player/Mv3dCastPanel.vue'
 import MvSubtitles from '@/components/player/MvSubtitles.vue'
-import PlayerScrubber from '@/components/player/PlayerScrubber.vue'
 import ZhText from '@/components/ZhText.vue'
 
 /**
@@ -171,6 +171,10 @@ function onMessage(event: MessageEvent<Mv3dMessage>) {
   }
 }
 
+// Loading counts: it is what keeps the device busiest.
+watch([() => props.track, phase], () => { player.stage = phase.value === 'loading' || phase.value === 'ready' ? props.track : null }, { immediate: true })
+onBeforeUnmount(() => { player.stage = null })
+
 // ----- who performs, and in what -----
 
 const cast = ref<OutfitRole[]>([])
@@ -317,6 +321,8 @@ const lyricsNote = computed(() => {
   if (!settings.lyrics || timedLyrics.value) return ''
   return lyricsState.value === 'loading' ? '加载中' : lyricsState.value === 'failed' ? '加载失败' : '暂无'
 })
+/** While playing they go by the clock below: no need to draw everything here again with each tick. */
+const subtitleTime = computed(() => (props.active && !playing.value ? player.currentTime : props.track.trimStart))
 const lyricsTime = () => (props.active ? player.sampleTime() : props.track.trimStart)
 function toggleLyrics() {
   settings.lyrics = !settings.lyrics
@@ -574,7 +580,7 @@ onBeforeUnmount(() => {
               :singer-colors="subtitles.singerColors"
               :show-performers="showPerformers"
               :trim-start="track.trimStart"
-              :current-time="active ? player.currentTime : track.trimStart"
+              :current-time="subtitleTime"
               :playing="playing"
               :clock="lyricsTime"
               :style="{ '--mvs-scale': lyricsScale, '--mvs-lift': `${lift}px` }"
@@ -665,14 +671,7 @@ onBeforeUnmount(() => {
         </template>
       </section>
       <div ref="bar" class="mv3-bar mv3-chrome">
-        <PlayerScrubber
-          class="mv3-scrubber"
-          :time="active ? player.currentTime : 0"
-          :duration="active ? player.duration : 0"
-          :disabled="!active || !player.isLoaded"
-          :turned="turned"
-          @seek="player.seek"
-        />
+        <LiveScrubber class="mv3-scrubber" :active="active" :turned="turned" />
         <div class="mv3-row">
           <div class="mv3-group">
             <button class="mv3-icon" :aria-label="playing ? '暂停' : '播放'" :title="playing ? '暂停 (空格)' : '播放 (空格)'" @click="togglePlay">

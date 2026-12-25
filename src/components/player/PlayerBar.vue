@@ -9,7 +9,7 @@ import { useSingerAvatars } from '@/composables/useSingerAvatars'
 import { useMusicVideos } from '@/composables/useMusicVideos'
 import { useFloatingLyrics } from '@/composables/useFloatingLyrics'
 import PlayerQueue from '@/components/player/PlayerQueue.vue'
-import PlayerScrubber from '@/components/player/PlayerScrubber.vue'
+import LiveScrubber from '@/components/player/LiveScrubber.vue'
 import SingerAvatars from '@/components/player/SingerAvatars.vue'
 import ZhText from '@/components/ZhText.vue'
 
@@ -53,9 +53,9 @@ function closePlayer() {
         </div>
       </Transition>
 
-      <div class="player-bar" role="region" aria-label="音乐播放器">
+      <div class="player-bar" :class="{ 'player-bar--plain': player.stageOnly }" role="region" aria-label="音乐播放器">
         <!-- Small screens have no room for a scrubber: the top edge shows the position instead. -->
-        <div class="player-edge" aria-hidden="true"><div :style="{ transform: `scaleX(${progress})` }"></div></div>
+        <div v-if="!player.stageOnly" class="player-edge" aria-hidden="true"><div :style="{ transform: `scaleX(${progress})` }"></div></div>
 
         <button class="player-now" aria-label="打开正在播放" @click="player.openNowPlaying()">
           <span class="player-cover">
@@ -88,13 +88,9 @@ function closePlayer() {
           </button>
         </div>
 
-        <PlayerScrubber
-          class="player-seek"
-          :time="player.currentTime"
-          :duration="player.duration"
-          :disabled="!player.isLoaded"
-          @seek="player.seek"
-        />
+        <!-- The 3D MV has a scrubber of its own. -->
+        <span v-if="player.stageOnly" class="player-seek"></span>
+        <LiveScrubber v-else class="player-seek" />
 
         <div class="player-tools">
           <button
@@ -111,7 +107,8 @@ function closePlayer() {
             class="player-btn"
             :class="{ on: floating.enabled }"
             aria-label="悬浮歌词"
-            title="悬浮歌词（卡拉 OK）"
+            :title="player.stageOnly ? '播放 3D MV 时不显示悬浮歌词，可以打开 3D MV 里的歌词' : '悬浮歌词（卡拉 OK）'"
+            :disabled="player.stageOnly"
             :aria-pressed="floating.enabled"
             @click="toggleFloating"
           >
@@ -196,6 +193,12 @@ function closePlayer() {
   color: var(--color-base-content);
   pointer-events: auto;
   backdrop-filter: blur(24px) saturate(1.6);
+}
+
+/* Blurring what is behind it again with every frame of the 3D MV costs too much. */
+.player-bar--plain {
+  background: var(--color-base-100);
+  backdrop-filter: none;
 }
 
 .player-edge {

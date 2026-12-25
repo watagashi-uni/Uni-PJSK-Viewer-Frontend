@@ -77,12 +77,12 @@ function seekFromLyrics(time: number) {
         <MusicLyrics
           v-if="!player.nowPlayingOpen"
           variant="sidebar"
-          synced
+          :synced="!player.stageOnly"
           :music-id="track.musicId"
           :vocal-id="track.vocalId"
           :assetbundle="track.vocalAssetbundle"
           :vocal-type="track.vocalType"
-          :current-time="player.currentTime"
+          :current-time="player.stageOnly ? 0 : player.currentTime"
           :duration="player.isLoaded ? player.duration : 0"
           :playing="player.isPlaying"
           :clock="player.sampleTime"

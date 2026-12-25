@@ -19,7 +19,7 @@ import {
 } from 'lucide-vue-next'
 import AssetImage from '@/components/AssetImage.vue'
 import MusicLyrics from '@/components/MusicLyrics.vue'
-import PlayerScrubber from '@/components/player/PlayerScrubber.vue'
+import LiveScrubber from '@/components/player/LiveScrubber.vue'
 import SingerAvatars from '@/components/player/SingerAvatars.vue'
 import MusicQueueButton from '@/components/player/MusicQueueButton.vue'
 import MvPlayer from '@/components/player/MvPlayer.vue'
@@ -341,7 +341,8 @@ const isActiveSong = computed(() => player.isCurrent(musicId.value))
 const isActiveVocal = computed(() => !!currentVocal.value && player.isCurrent(musicId.value, currentVocal.value.id))
 const isPlaying = computed(() => isActiveVocal.value && player.isPlaying)
 const isAudioLoaded = computed(() => isActiveVocal.value && player.isLoaded)
-const currentTime = computed(() => (isActiveVocal.value ? player.currentTime : audioTrimStartSec.value))
+// 播放 3D MV 时页面不跟着时间走，把性能留给画面
+const currentTime = computed(() => (isActiveVocal.value && !player.stageOnly ? player.currentTime : audioTrimStartSec.value))
 const duration = computed(() => (isActiveVocal.value ? player.duration : 0))
 
 // 歌词独占一栏：没有歌词的歌（纯音乐等）不留空栏；
@@ -1448,18 +1449,12 @@ const isExpired = computed(() => {
                 </button>
               </div>
 
-              <!-- 正在播放这个版本时的进度与音量 -->
-              <div v-if="isActiveVocal" class="music-transport">
+              <!-- 正在播放这个版本时的进度与音量；3D MV 自带进度条 -->
+              <div v-if="isActiveVocal && !player.stageOnly" class="music-transport">
                 <button class="btn btn-ghost btn-sm btn-circle" title="后退10秒" aria-label="后退10秒" :disabled="!isAudioLoaded" @click="player.skip(-10)">
                   <SkipBack class="w-4 h-4" />
                 </button>
-                <PlayerScrubber
-                  class="detail-scrubber min-w-0 flex-1"
-                  :time="currentTime"
-                  :duration="duration"
-                  :disabled="!isAudioLoaded"
-                  @seek="player.seek"
-                />
+                <LiveScrubber class="detail-scrubber min-w-0 flex-1" />
                 <button class="btn btn-ghost btn-sm btn-circle" title="前进10秒" aria-label="前进10秒" :disabled="!isAudioLoaded" @click="player.skip(10)">
                   <SkipForward class="w-4 h-4" />
                 </button>
@@ -1517,9 +1512,9 @@ const isExpired = computed(() => {
                         class="w-5 h-5 rounded-full bg-primary flex items-center justify-center"
                       >
                         <span class="flex gap-0.5">
-                          <span class="w-0.5 h-2 bg-white rounded-full animate-bounce" style="animation-delay: 0ms"></span>
-                          <span class="w-0.5 h-3 bg-white rounded-full animate-bounce" style="animation-delay: 150ms"></span>
-                          <span class="w-0.5 h-2 bg-white rounded-full animate-bounce" style="animation-delay: 300ms"></span>
+                          <span class="w-0.5 h-2 bg-white rounded-full" :class="{ 'animate-bounce': !player.stageOnly }" style="animation-delay: 0ms"></span>
+                          <span class="w-0.5 h-3 bg-white rounded-full" :class="{ 'animate-bounce': !player.stageOnly }" style="animation-delay: 150ms"></span>
+                          <span class="w-0.5 h-2 bg-white rounded-full" :class="{ 'animate-bounce': !player.stageOnly }" style="animation-delay: 300ms"></span>
                         </span>
                       </span>
                       <Disc3 v-else class="w-5 h-5" :class="currentVocalIndex === index ? 'text-primary' : 'text-base-content/40'" />
@@ -1728,7 +1723,7 @@ const isExpired = computed(() => {
               :vocal-id="currentVocal?.id"
               :assetbundle="currentVocal?.assetbundleName"
               :vocal-type="currentVocal?.musicVocalType"
-              :synced="isActiveVocal"
+              :synced="isActiveVocal && !player.stageOnly"
               :current-time="currentTime"
               :duration="isAudioLoaded ? duration : 0"
               :playing="isPlaying"

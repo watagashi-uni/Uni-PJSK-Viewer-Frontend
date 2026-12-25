@@ -16,7 +16,7 @@ const { prefs, toggle } = useFloatingLyrics()
 const { settings } = useMvSettings()
 
 const track = computed(() => player.current)
-const shown = computed(() => prefs.enabled && !!track.value && !player.nowPlayingOpen)
+const shown = computed(() => prefs.enabled && !!track.value && !player.nowPlayingOpen && !player.stageOnly)
 const {
   timedLyrics, hasTranslation, hasRomaji, showPerformers, note,
 } = useVocalLyrics(() => (prefs.enabled ? track.value : null))
