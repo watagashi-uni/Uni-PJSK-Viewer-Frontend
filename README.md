@@ -138,7 +138,9 @@ current conversion page.
 The preview renders the game's original asset bundles directly; nothing is
 exported or converted. The prebuilt engine in `src/vendor/alone-3d-engine/`
 reads them from a mirror laid out as `current.json`, `catalogs/`, `bundles/` and
-`master/characters/<id>.json`. Set `VITE_COSTUME_3D_BASE_URL` to use another
+`master/characters/<id>.json`. Brotli copies of the bundles under `bundles/packed/`
+(served with `Content-Encoding: br`) are used when the mirror has them. Set
+`VITE_COSTUME_3D_BASE_URL` to use another
 mirror, for example in a development server.
 
 Files under `public/wasm/` and `src/vendor/alone-3d-engine/` should be updated

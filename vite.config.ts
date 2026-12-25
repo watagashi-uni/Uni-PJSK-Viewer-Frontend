@@ -94,8 +94,8 @@ export default defineConfig({
             },
           },
           {
-            // 衣装 3D 预览的原始资源包：文件名后面带内容哈希（?h=），可以缓存优先；LRU 上限控制占用
-            urlPattern: /^https:\/\/3d-export\.unipjsk\.com\/raw\/.*\.bundle\?/i,
+            // 衣装 3D 预览的资源包：地址里带内容哈希（原包 ?h=，br 压缩版在文件名里），可以缓存优先；LRU 上限控制占用
+            urlPattern: /^https:\/\/3d-export\.unipjsk\.com\/raw\/.*\.bundle(?:\?|\.br$)/i,
             handler: 'CacheFirst',
             options: {
               cacheName: 'pjsk-3d-bundles',
