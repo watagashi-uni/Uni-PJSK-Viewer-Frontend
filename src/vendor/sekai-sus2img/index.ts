@@ -2,7 +2,7 @@
 import { Score, Tap, Directional, Slide } from './model'
 import { applyRebase, stringifyRebaseFromScore } from './rebase'
 import { parseSusText } from './parser'
-import { renderScoreToSvg } from './renderer'
+import { renderScoreToStrips, renderScoreToSvg, type ChartStrip } from './renderer'
 import { scoreFromCustomScoreJson } from './customScoreJson'
 import { convertSusToCustomScoreJson } from './susToJsonWasm'
 import { renderCustomScoreJsonWithRust } from './rustRendererWasm'
@@ -12,6 +12,7 @@ export { analyzeSusConflicts, type ConflictDiagnostic } from '@/utils/susConflic
 export { buildGhostNotesFromDiagnostics, buildCrashMarkersFromDiagnostics, buildFocusAnchorsFromDiagnostics, type CrashMarkerRender } from './ghostNote'
 export { convertSusToCustomScoreJson, calculateSusComboCount } from './susToJsonWasm'
 export { convertCustomScoreJsonToSus, type JsonToSusOptions } from './jsonToSusWasm'
+export type { ChartStrip } from './renderer'
 
 export const generateRebaseJsonFromSus = (sus: string): string =>
     stringifyRebaseFromScore(parseSusText(sus))
@@ -285,9 +286,12 @@ const resolveHrefForFetch = (href: string): string => {
     return new URL(href, window.location.href).toString()
 }
 
-const inlineSvgImages = async (svgText: string): Promise<string> => {
+const inlineSvgImages = async (svgText: string): Promise<string> => (await imageInliner(svgText))(svgText)
+
+/** Downloads the images an SVG refers to; the result puts them into any SVG that uses the same ones. */
+const imageInliner = async (svgText: string): Promise<(svgText: string) => string> => {
     if (!canInlineImages()) {
-        return svgText
+        return (text) => text
     }
 
     const hrefRegex = /href="([^"]+)"/g
@@ -301,7 +305,7 @@ const inlineSvgImages = async (svgText: string): Promise<string> => {
     )
 
     if (!hrefs.length) {
-        return svgText
+        return (text) => text
     }
 
     const dataUrlMap = new Map<string, string>()
@@ -321,11 +325,13 @@ const inlineSvgImages = async (svgText: string): Promise<string> => {
         }),
     )
 
-    let inlined = svgText
-    for (const [href, dataUrl] of dataUrlMap) {
-        inlined = inlined.replaceAll(`href="${href}"`, `href="${dataUrl}"`)
+    return (text) => {
+        let inlined = text
+        for (const [href, dataUrl] of dataUrlMap) {
+            inlined = inlined.replaceAll(`href="${href}"`, `href="${dataUrl}"`)
+        }
+        return inlined
     }
-    return inlined
 }
 
 const canvasToBlob = (canvas: HTMLCanvasElement): Promise<Blob> =>
@@ -445,6 +451,19 @@ export const renderCustomScoreJsonToSvg = async (
         height,
         svgText,
     }
+}
+
+/** The chart as strips of a few bars, for a view that scrolls through time. */
+export const renderCustomScoreJsonToStrips = async (
+    input: CustomScoreJsonRenderInput,
+    runtimeOptions?: Sus2ImgRuntimeOptions,
+): Promise<ChartStrip[]> => {
+    const { score, noteHost, pixel } = createCustomScoreJsonScore(input, runtimeOptions)
+    const strips = renderScoreToStrips(score, { noteHost, noteSize: 18, timeHeight: pixel })
+    const first = strips[0]
+    if (!first) return []
+    const inline = await imageInliner(first.svg())
+    return strips.map((strip) => ({ ...strip, svg: () => inline(strip.svg()) }))
 }
 
 export const renderCustomScoreJsonToSvgWithRust = async (

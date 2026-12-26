@@ -36,10 +36,9 @@ import { buildTrack, type PlayerTrackInfo } from '@/utils/playerTracks'
 import { alignFurigana } from '@/utils/furigana'
 import { parseSusBpm, type SusBpmEvent } from '@/utils/susBpm'
 import type { EventData } from '@/types/master'
-import { renderCustomScoreJsonToSvg, renderSusToSvg, type Sus2ImgFrontendResult } from '@/vendor/sekai-sus2img'
+import { renderCustomScoreJsonToSvg, type Sus2ImgFrontendResult } from '@/vendor/sekai-sus2img'
 import { displayImageUrl } from '@/utils/derivedAssets'
-import { expandCompactChart, isCompactChart } from '@/utils/officialChartJson'
-import { versionedChartUrl } from '@/utils/chartVersions'
+import { loadOfficialChart, officialChartUrl } from '@/utils/officialChart'
 import SongRating from '@/components/rating/SongRating.vue'
 import ChartJudgmentPreview from '@/components/ChartJudgmentPreview.vue'
 import { DIFFICULTY_COLORS, DIFFICULTY_LABELS, difficultyBackground, difficultyStyle } from '@/utils/difficulty'
@@ -688,8 +687,7 @@ function formatDate(timestamp: number): string {
 
 // 获取下载链接
 function getDownloadUrl(difficulty: string): string {
-  const paddedId = String(musicId.value).padStart(4, '0')
-  return `${assetsHost.value}/startapp/music/music_score/${paddedId}_01/${difficulty}`
+  return officialChartUrl(assetsHost.value, musicId.value, difficulty)
 }
 
 // 强制下载文件（添加 .sus 后缀）
@@ -860,7 +858,8 @@ async function openChartSvgPreview(diff: MusicDifficulty) {
 
   try {
     const susUrl = getDownloadUrl(diff.musicDifficulty)
-    const renderOptions = {
+    const result: Sus2ImgFrontendResult = await renderCustomScoreJsonToSvg({
+      scoreJson: await loadOfficialChart(susUrl),
       title: music.value.title,
       artist: music.value.composer || undefined,
       difficulty: difficultyLabels[diff.musicDifficulty] || diff.musicDifficulty.toUpperCase(),
@@ -870,26 +869,7 @@ async function openChartSvgPreview(diff: MusicDifficulty) {
       jacket: coverUrl.value ? displayImageUrl(coverUrl.value) : undefined,
       isOfficial: true,
       interactiveJudgment: true,
-    }
-    // 预览用 Sekai 发布的紧凑谱面 JSON（与 SUS 转换结果相同，附带技能/Fever），地址带内容哈希，
-    // 谱面重新生成后不会读到缓存里的旧文件；缺失时回退 SUS
-    const scoreJson = await fetch(await versionedChartUrl(`${susUrl}.v1.json`))
-      .then(async (response) => {
-        if (!response.ok) return null
-        const compact: unknown = await response.json()
-        return isCompactChart(compact) ? expandCompactChart(compact) : null
-      })
-      .catch(() => null)
-    let result: Sus2ImgFrontendResult
-    if (scoreJson) {
-      result = await renderCustomScoreJsonToSvg({ ...renderOptions, scoreJson })
-    } else {
-      const response = await fetch(susUrl)
-      if (!response.ok) {
-        throw new Error(`下载谱面文件失败：HTTP ${response.status}`)
-      }
-      result = await renderSusToSvg({ ...renderOptions, sus: await response.text() })
-    }
+    })
 
     chartSvgPreviewResult = result
     chartSvgPreviewImageUrl.value = result.url

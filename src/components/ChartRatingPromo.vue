@@ -18,7 +18,7 @@ const wall = [
 ]
 
 /** 示例谱「ヤミナベ!!!!」MASTER，首页不为它下载整份定数；点进去看到的是最新数据 */
-const SAMPLE = { musicId: 329, official: 37.5, estimate: '37.86', link: '/chart-rating?chart=329-master' }
+const SAMPLE = { musicId: 329, official: 37.5, estimate: '37.87', link: '/chart-rating?chart=329-master' }
 const SHAPE = [83, 62, 85, 53, 88, 94, 60, 74, 60, 67, 94, 88, 78, 78, 0, 88, 94, 78, 94, 99]
 const RADIUS = 78
 const point = (index: number, share: number) => {

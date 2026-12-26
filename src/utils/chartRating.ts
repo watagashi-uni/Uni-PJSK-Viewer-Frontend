@@ -2,12 +2,11 @@
 
 export const RATING_REPOSITORY = 'https://github.com/watagashi-uni/pjsk-rating'
 
-export interface ChartRating {
-  key: string
-  musicId: number
+/** 一张谱的分析结果；自制谱没有编号，等级也可能没填 */
+export interface ChartAnalysis {
   difficulty: string
-  /** 官方等级，带 + 的按 .5 计 */
-  official: number
+  /** 官方等级（自制谱是作者写的），带 + 的按 .5 计 */
+  official: number | null
   /** 拟合定数 */
   estimate: number
   /** 按社区 AP 难度表估计的 AP 定数，只有 MASTER 和 APPEND 有 */
@@ -30,6 +29,13 @@ export interface ChartRating {
   relative: number[]
 }
 
+/** 官方谱面 */
+export interface ChartRating extends ChartAnalysis {
+  key: string
+  musicId: number
+  official: number
+}
+
 export interface RatingTag { name: string; meaning: string }
 
 export interface ChartRatings {
@@ -47,6 +53,8 @@ export interface ChartDetail {
   curve: number[]
   /** 最难的几段：开始时间（秒，长 2 秒）和主要配置 */
   windows: { time: number; tags: number[] }[]
+  /** 每种配置最密的两秒从第几秒开始，下标同 tags；没有这种配置时为 null */
+  peaks: (number | null)[]
 }
 
 export const FC_BANDS = ['明显偏易', '偏易', '适中', '偏难', '明显偏难'] as const
@@ -85,26 +93,72 @@ export function parseRatings(data: any): ChartRatings {
   return {
     version: data.version,
     updatedAt: data.updatedAt,
-    tags: (data.tags as [string, string][]).map(([name, meaning]) => ({ name, meaning })),
+    tags: parseTags(data.tags),
     charts,
     byKey: new Map(charts.map(chart => [chart.key, chart])),
   }
 }
 
+const parseTags = (tags: [string, string][]): RatingTag[] =>
+  tags.map(([name, meaning]) => ({ name: traceWording(name), meaning: traceWording(meaning) }))
+
+/** 数据里把 trace 写作「描点」，页面统一用玩家常用的叫法 */
+function traceWording(text: string): string {
+  return text
+    .replace(/描点滑键/g, 'trace flick')
+    .replace(/描点/g, 'trace')
+    .replace(/(\p{Script=Han})(?=trace)/gu, '$1 ')
+    .replace(/(trace|flick)(?=\p{Script=Han})/gu, '$1 ')
+}
+
+/** 配置高峰的时刻按 0.25 秒一格记 */
+const PEAK_STEP = 0.25
+
+/** 每张谱各配置的强度，和所有等级的谱比；用来跨等级排序。0 是没有这种配置 */
+export type ChartLevels = ReadonlyMap<string, readonly number[]>
+
+export function parseLevels(data: any, difficulties: readonly string[]): ChartLevels {
+  if (data?.schema !== 1 || !data.charts) throw new Error('配置强度的数据格式不支持')
+  return new Map(Object.entries(data.charts as Record<string, number[]>).map(([key, levels]) => {
+    const [musicId, difficulty] = key.split('-')
+    return [chartKey(Number(musicId), difficulties[Number(difficulty)]!), levels]
+  }))
+}
+
 export function parseDetail(data: any, chart: ChartRating, difficulties: readonly string[]): ChartDetail | null {
   const row = data?.charts?.[`${chart.musicId}-${difficulties.indexOf(chart.difficulty)}`]
-  if (!row) return null
-  const [start, curve, windows] = row as [number, string, [number, number[]][]]
+  return row ? detailOf(row) : null
+}
+
+type DetailRow = [number, string, [number, number[]][], number[]?]
+
+function detailOf([start, curve, windows, peaks = []]: DetailRow): ChartDetail {
   return {
     start,
     curve: [...curve].map(digit => parseInt(digit, 36) / 35),
     windows: windows.map(([time, tags]) => ({ time, tags })),
+    peaks: peaks.map(step => step < 0 ? null : start + step * PEAK_STEP),
   }
+}
+
+export interface CustomRating { chart: ChartAnalysis; detail: ChartDetail; tags: RatingTag[] }
+
+/** 自制谱的分析结果，每次单独计算，配置的名字和说明也在里面 */
+export function parseCustomRating(data: any): CustomRating {
+  if (data?.schema !== 1 || !data.chart || !data.detail) throw new Error('分析结果的格式不支持')
+  return { chart: data.chart, detail: detailOf(data.detail), tags: parseTags(data.tags) }
 }
 
 /** 官方等级的写法：31.5 → "31+" */
 export function officialText(official: number): string {
   return `${Math.floor(official)}${official % 1 ? '+' : ''}`
+}
+
+/** "33"、"33+"、"33.5" → 33、33.5、33.5；认不出时为 null */
+export function parseLevelText(text: string): number | null {
+  const match = /^\s*(\d{1,2})(\+|\.[05])?\s*$/.exec(text)
+  const level = match ? Number(match[1]) + (match[2] === '+' || match[2] === '.5' ? 0.5 : 0) : 0
+  return level >= 1 && level <= 45 ? level : null
 }
 
 export function signed(value: number, digits = 2): string {
@@ -118,8 +172,8 @@ export function timeText(seconds: number): string {
 }
 
 /** 配置图的各个角，相近的挨着；APPEND 换上多指才有的几种 */
-const RADAR = ['手速', '交互', '楼梯', '纵连', '4K', '双押', '体力', '节奏精度', '变拍', '大小键', '小粒', '大移动', '出张', '滑键', '描点', '曲折长条', '锁手', '换手', '尾判', '变速']
-const RADAR_APPEND = ['手速', '交互', '楼梯', '4K', '多指键盘', '多押', '换指', '体力', '节奏精度', '变拍', '大小键', '小粒', '大移动', '出张', '滑键', '描点', '曲折长条', '锁手', '尾判', '变速']
+const RADAR = ['手速', '交互', '楼梯', '纵连', '4K', '双押', '体力', '节奏精度', '变拍', '大小键', '小粒', '大移动', '出张', '滑键', 'trace', '曲折长条', '锁手', '换手', '尾判', '变速']
+const RADAR_APPEND = ['手速', '交互', '楼梯', '4K', '多指键盘', '多押', '换指', '体力', '节奏精度', '变拍', '大小键', '小粒', '大移动', '出张', '滑键', 'trace', '曲折长条', '锁手', '尾判', '变速']
 
 export function radarNames(difficulty: string): readonly string[] {
   return difficulty === 'append' ? RADAR_APPEND : RADAR

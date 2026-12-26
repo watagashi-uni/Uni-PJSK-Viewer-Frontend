@@ -1,35 +1,24 @@
-<script lang="ts">
-// 切到成绩分析、进歌曲详情再回来时恢复筛选；关闭标签页后还原
-const STATE_KEY = 'chartRating_state'
-type ViewMode = 'wall' | 'list'
-type SortKey = 'estimate' | 'delta' | 'ap' | 'fc'
-interface StoredState { difficulty: string; level: string; tag: string; result: string; mode: ViewMode; sort: SortKey; descending: boolean }
-
-function restore(): Partial<StoredState> {
-  try {
-    const value = JSON.parse(sessionStorage.getItem(STATE_KEY) || '{}')
-    return value && typeof value === 'object' ? value : {}
-  } catch {
-    return {}
-  }
-}
-</script>
-
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ArrowDown, ArrowUp, LayoutGrid, List, Search, SearchX, TrendingDown, TrendingUp } from 'lucide-vue-next'
-import AssetImage from '@/components/AssetImage.vue'
-import ZhText from '@/components/ZhText.vue'
-import DifficultyBadge from './DifficultyBadge.vue'
-import RankBadge from './RankBadge.vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowDown, ArrowUp, ChevronDown, LayoutGrid, LayoutList, RotateCcw, Search, SearchX, Table2 } from 'lucide-vue-next'
+import RangeHistogram from './RangeHistogram.vue'
+import RatingCard from './RatingCard.vue'
+import RatingHeat from './RatingHeat.vue'
+import RatingWall from './RatingWall.vue'
+import { useChartRatings } from '@/composables/useChartRatings'
 import { useMusicAliases } from '@/composables/useMusicAliases'
-import { useZh } from '@/composables/useZh'
 import type { RatingMusic } from '@/composables/useRatingMusics'
-import { FC_BANDS, officialText, signed, type ChartRating, type ChartRatings } from '@/utils/chartRating'
+import { useZh } from '@/composables/useZh'
+import { FC_BANDS, officialText, signed, timeText, type ChartRating, type ChartRatings } from '@/utils/chartRating'
 import { DIFFICULTY_LABELS, DIFFICULTY_ORDER, difficultyStyle } from '@/utils/difficulty'
 import { joinSearchText, matchAlias, normalizeSearchText } from '@/utils/globalSearch'
 import { toRomaji } from '@/utils/kanaToRomaji'
 import type { MusicResults } from '@/utils/musicResults'
+import {
+  CHOICE_KEYS, DEFAULT_CHOICE, histogram, inRange, readChoice, risingAtFirst, sortCharts, SORTS, standingsOf, writeChoice,
+  type RatingView,
+} from '@/utils/ratingLibrary'
 
 const props = defineProps<{
   ratings: ChartRatings
@@ -41,39 +30,81 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ open: [chart: ChartRating] }>()
 
-const SORTS: { value: SortKey; label: string }[] = [
-  { value: 'estimate', label: '拟合定数' },
-  { value: 'delta', label: '与官方的差' },
-  { value: 'ap', label: 'AP 定数' },
-  { value: 'fc', label: '同级 FC 难度' },
+const PAGE = 48
+const VIEWS: { value: RatingView; label: string; icon: typeof LayoutGrid }[] = [
+  { value: 'cards', label: '卡片', icon: LayoutList },
+  { value: 'table', label: '配置表', icon: Table2 },
+  { value: 'wall', label: '封面墙', icon: LayoutGrid },
 ]
-/** 与官方等级相差这么多时在封面上标出来 */
-const NOTABLE = 0.75
-const PAGE = 60
 
-const saved = restore()
-const difficulties = [...DIFFICULTY_ORDER].reverse()
-const difficulty = ref(difficulties.find(d => d === saved.difficulty) ?? 'master')
-const level = ref(typeof saved.level === 'string' ? saved.level : '')
-const tag = ref(typeof saved.tag === 'string' ? saved.tag : '')
-const result = ref(['no_fc', 'no_ap'].includes(saved.result ?? '') ? saved.result! : '')
-const mode = ref<ViewMode>(saved.mode === 'list' ? 'list' : 'wall')
-const sort = ref<SortKey>(SORTS.find(s => s.value === saved.sort)?.value ?? 'estimate')
-const descending = ref(saved.descending !== false)
-const search = ref('')
-watch([difficulty, level, tag, result, mode, sort, descending], () => {
-  const state: StoredState = { difficulty: difficulty.value, level: level.value, tag: tag.value, result: result.value, mode: mode.value, sort: sort.value, descending: descending.value }
-  try { sessionStorage.setItem(STATE_KEY, JSON.stringify(state)) } catch { /* 存储不可用 */ }
+const { levels, ensureLevels } = useChartRatings()
+onMounted(ensureLevels)
+
+// ----- 条件，和地址同步 -----
+
+const route = useRoute()
+const router = useRouter()
+const tagNames = computed(() => props.ratings.tags.map(tag => tag.name))
+const choice = reactive(readChoice(route.query, tagNames.value))
+const signature = () => JSON.stringify(writeChoice(choice))
+
+let timer: ReturnType<typeof setTimeout> | undefined
+const page = route.path
+watch(signature, () => {
+  clearTimeout(timer)
+  timer = setTimeout(() => {
+    timer = undefined
+    if (route.path !== page) return
+    const query: Record<string, unknown> = { ...route.query }
+    for (const key of CHOICE_KEYS) delete query[key]
+    void router.replace({ query: { ...query, ...writeChoice(choice) } as typeof route.query })
+  }, 250)
 })
+onBeforeUnmount(() => clearTimeout(timer))
+// 后退，或从单谱分析点「同类谱面」过来
+watch(() => route.query, (query) => {
+  if (route.path !== page) return
+  const next = readChoice(query, tagNames.value)
+  if (JSON.stringify(writeChoice(next)) === signature() || timer !== undefined) return
+  Object.assign(choice, next)
+})
+
+function toggle(list: string[], value: string): string[] {
+  return list.includes(value) ? list.filter(item => item !== value) : [...list, value]
+}
+function toggleDifficulty(value: string) {
+  const next = toggle(choice.difficulties, value)
+  // 至少留一个
+  if (next.length) choice.difficulties = DIFFICULTY_ORDER.filter(difficulty => next.includes(difficulty))
+}
+function sortBy(key: string) {
+  if (choice.sort === key) choice.rising = !choice.rising
+  else {
+    choice.sort = key
+    choice.rising = risingAtFirst(key)
+  }
+}
+function pickSort(key: string) {
+  choice.sort = key
+  choice.rising = risingAtFirst(key)
+}
+const isFiltered = computed(() => !!choice.query.trim() || choice.min !== null || choice.max !== null || choice.official !== null
+  || !!choice.tags.length || !!choice.result || choice.difficulties.join() !== DEFAULT_CHOICE.difficulties.join())
+function reset() {
+  const { sort, rising, view, peers } = choice
+  Object.assign(choice, { ...DEFAULT_CHOICE, difficulties: [...DEFAULT_CHOICE.difficulties], tags: [], sort, rising, view, peers })
+}
+
+// ----- 搜索 -----
 
 const zhMusics = useZh('musics')
 const aliases = useMusicAliases()
-watch(search, (text) => { if (text.trim()) aliases.ensure() })
+watch(() => choice.query, (text) => { if (text.trim()) aliases.ensure() }, { immediate: true })
 const searchTexts = computed(() => new Map([...props.musics.values()].map(music => [music.id, joinSearchText([
   zhMusics.searchText('title', music.title), music.pronunciation, toRomaji(music.pronunciation ?? ''), music.composer,
 ])])))
 const matched = computed(() => {
-  const query = normalizeSearchText(search.value)
+  const query = normalizeSearchText(choice.query)
   if (!query) return null
   const ids = new Set<number>()
   for (const [id, text] of searchTexts.value) {
@@ -83,190 +114,147 @@ const matched = computed(() => {
   return ids
 })
 
-const ofDifficulty = computed(() => props.ratings.charts.filter(c => c.difficulty === difficulty.value && props.visible.has(c.musicId)))
-const levels = computed(() => [...new Set(ofDifficulty.value.map(c => c.official))].sort((a, b) => b - a))
-watch(levels, (list) => { if (level.value && !list.includes(Number(level.value))) level.value = '' })
-const tagIndex = computed(() => props.ratings.tags.findIndex(t => t.name === tag.value))
+// ----- 筛选与排序 -----
+
+const pool = computed(() => props.ratings.charts.filter(c => choice.difficulties.includes(c.difficulty) && props.visible.has(c.musicId)))
+const officials = computed(() => [...new Set(pool.value.map(c => c.official))].sort((a, b) => b - a))
+watch(officials, (list) => { if (choice.official !== null && list.length && !list.includes(choice.official)) choice.official = null })
+const wantedTags = computed(() => choice.tags.map(name => tagNames.value.indexOf(name)))
 const rankOf = (chart: ChartRating) => props.results[chart.musicId]?.[chart.difficulty]
 
-const filtered = computed(() => ofDifficulty.value.filter((chart) => {
-  if (level.value && chart.official !== Number(level.value)) return false
-  if (tagIndex.value >= 0 && !chart.tags.includes(tagIndex.value)) return false
+/** 除定数范围外都符合的，用来画分布 */
+const candidates = computed(() => pool.value.filter((chart) => {
+  if (choice.official !== null && chart.official !== choice.official) return false
+  if (!wantedTags.value.every(tag => chart.tags.includes(tag))) return false
   if (matched.value && !matched.value.has(chart.musicId)) return false
-  if (props.hasResults && result.value) {
+  if (props.hasResults && choice.result) {
     const rank = rankOf(chart)
-    if (rank === 'AP' || (result.value === 'no_fc' && rank === 'FC')) return false
+    if (rank === 'AP' || (choice.result === 'no_fc' && rank === 'FC')) return false
   }
   return true
 }))
+const axis = computed(() => histogram(pool.value))
+const distribution = computed(() => ({ ...histogram(candidates.value, axis.value.low), high: axis.value.high }))
+const filtered = computed(() => candidates.value.filter(chart => inRange(chart, choice)))
+/** 和同级谱比时不用跨等级的数据 */
+const scale = computed(() => choice.peers ? null : levels.value)
+const sorted = computed(() => sortCharts(filtered.value, { sort: choice.sort, rising: choice.rising }, { tagNames: tagNames.value, levels: scale.value, musics: props.musics }))
+const standings = computed(() => standingsOf(pool.value, scale.value, tagNames.value.length))
+const sortedTag = computed(() => tagNames.value.indexOf(choice.sort))
+const sortedMeaning = computed(() => props.ratings.tags[sortedTag.value]?.meaning)
 
-const valueOf: Record<SortKey, (chart: ChartRating) => number | null> = {
-  estimate: chart => chart.estimate,
-  delta: chart => chart.estimate - chart.official,
-  ap: chart => chart.ap,
-  fc: chart => chart.fcIndex,
+const day = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric' })
+/** 卡片上写出排序用的那一项；定数和官方等级本来就有 */
+function valueText(chart: ChartRating): string {
+  switch (choice.sort) {
+    case 'estimate': case 'official': case 'title': return ''
+    case 'delta': return `差 ${signed(chart.estimate - chart.official)}`
+    case 'ap': return chart.ap === null ? 'AP —' : `AP ${chart.ap.toFixed(2)}`
+    case 'fc': return chart.fcBand === null ? 'FC —' : `FC ${FC_BANDS[chart.fcBand + 2]}`
+    case 'load': return chart.load === null ? '负荷 —' : `负荷 ${chart.load.toFixed(1)}`
+    case 'combo': return `${chart.combo.toLocaleString()} 物量`
+    case 'seconds': return timeText(chart.seconds)
+    case 'date': return day.format(props.musics.get(chart.musicId)?.publishedAt ?? 0)
+    default: return `${choice.sort} ${standings.value.get(chart.key)?.[sortedTag.value] || '无'}`
+  }
 }
-/** 没有这项数据的谱始终排在最后 */
-const sorted = computed(() => {
-  const value = valueOf[sort.value]
-  const sign = descending.value ? -1 : 1
-  return [...filtered.value].sort((a, b) => {
-    const x = value(a)
-    const y = value(b)
-    if (x === null || y === null) return x === y ? b.estimate - a.estimate : x === null ? 1 : -1
-    return sign * (x - y) || b.estimate - a.estimate
-  })
-})
+const titleOf = (chart: ChartRating) => props.musics.get(chart.musicId)?.title ?? `#${chart.musicId}`
 
-/** 封面墙：整数分大段，每 0.1 一行 */
-const sections = computed(() => {
-  const tenths = new Map<number, ChartRating[]>()
-  for (const chart of [...filtered.value].sort((a, b) => b.estimate - a.estimate || a.musicId - b.musicId)) {
-    const key = Math.floor(chart.estimate * 10 + 1e-6)
-    const row = tenths.get(key)
-    if (row) row.push(chart)
-    else tenths.set(key, [chart])
-  }
-  const out: { whole: number; count: number; rows: { key: number; text: string; charts: ChartRating[] }[] }[] = []
-  for (const [key, charts] of tenths) {
-    const whole = Math.floor(key / 10)
-    let section = out[out.length - 1]
-    if (section?.whole !== whole) out.push(section = { whole, count: 0, rows: [] })
-    section.count += charts.length
-    section.rows.push({ key, text: (key / 10).toFixed(1), charts })
-  }
-  return out
-})
+// ----- 配置按钮：平时只放常用的一排 -----
+
+const COMMON = ['手速', '交互', '楼梯', '纵连', '双押', '体力', '节奏精度', '变拍', '大移动', '出张', '滑键', 'trace', '锁手', '尾判', '变速']
+const showsAllTags = ref(false)
+const tagChips = computed(() => showsAllTags.value ? props.ratings.tags : props.ratings.tags.filter(tag => COMMON.includes(tag.name) || choice.tags.includes(tag.name)))
+
+// ----- 往下滚时继续显示 -----
 
 const shown = ref(PAGE)
 watch(sorted, () => { shown.value = PAGE })
-const sentinel = ref<HTMLElement | null>(null)
+const sentinel = useTemplateRef<HTMLElement>('sentinel')
 let observer: IntersectionObserver | null = null
 watch(sentinel, (element) => {
   observer?.disconnect()
   if (!element) return
-  observer = new IntersectionObserver((entries) => { if (entries[0]?.isIntersecting) shown.value += PAGE }, { rootMargin: '400px' })
+  observer = new IntersectionObserver((entries) => { if (entries[0]?.isIntersecting) shown.value += PAGE }, { rootMargin: '600px' })
   observer.observe(element)
 })
 onBeforeUnmount(() => observer?.disconnect())
-
-const titleOf = (chart: ChartRating) => props.musics.get(chart.musicId)?.title ?? `#${chart.musicId}`
-const tooltip = (chart: ChartRating) => `${zhMusics.inline('title', titleOf(chart))}\n拟合 ${chart.estimate.toFixed(2)} · 官方 ${officialText(chart.official)}`
-const delta = (chart: ChartRating) => chart.estimate - chart.official
-
-function sortBy(key: SortKey) {
-  if (sort.value === key) descending.value = !descending.value
-  else {
-    sort.value = key
-    descending.value = true
-  }
-}
-
-function reset() {
-  level.value = ''
-  tag.value = ''
-  result.value = ''
-  search.value = ''
-}
 </script>
 
 <template>
   <div class="space-y-4">
-    <div class="toolbar">
-      <div class="flex w-full gap-1.5 overflow-x-auto" role="group" aria-label="难度">
-        <button
-          v-for="item in difficulties"
-          :key="item"
-          type="button"
-          class="chip"
-          :style="difficulty === item ? { ...difficultyStyle(item), borderColor: 'transparent', fontWeight: 700 } : undefined"
-          :aria-pressed="difficulty === item"
-          @click="difficulty = item"
-        >
-          {{ DIFFICULTY_LABELS[item] }}
-        </button>
+    <section class="panel grid gap-4 p-4" aria-label="筛选">
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="input flex min-w-52 flex-1 items-center gap-2">
+          <Search class="h-4 w-4 opacity-50" />
+          <input v-model="choice.query" type="search" class="min-w-0 grow" placeholder="搜索歌曲、别名" aria-label="搜索歌曲" maxlength="60" />
+        </label>
+        <div class="flex flex-wrap gap-1.5" role="group" aria-label="难度">
+          <button
+            v-for="item in DIFFICULTY_ORDER"
+            :key="item"
+            type="button"
+            class="chip"
+            :style="choice.difficulties.includes(item) ? { ...difficultyStyle(item), borderColor: 'transparent', fontWeight: 700 } : undefined"
+            :aria-pressed="choice.difficulties.includes(item)"
+            @click="toggleDifficulty(item)"
+          >
+            {{ DIFFICULTY_LABELS[item] }}
+          </button>
+        </div>
       </div>
-      <label class="input input-sm flex min-w-44 flex-1 items-center gap-2">
-        <Search class="h-4 w-4 opacity-50" />
-        <input v-model="search" type="search" class="min-w-0 grow" placeholder="搜索歌曲、别名" aria-label="搜索歌曲" />
-      </label>
-      <select v-model="level" class="select select-sm w-auto" aria-label="官方等级">
-        <option value="">全部官方等级</option>
-        <option v-for="item in levels" :key="item" :value="String(item)">官方 {{ officialText(item) }}</option>
+
+      <RangeHistogram v-model:min="choice.min" v-model:max="choice.max" :data="distribution" :difficulties="choice.difficulties" />
+
+      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="突出的配置，可以多选">
+        <button v-for="item in tagChips" :key="item.name" type="button" class="chip" :class="{ 'is-active': choice.tags.includes(item.name) }" :aria-pressed="choice.tags.includes(item.name)" :title="item.meaning" @click="choice.tags = toggle(choice.tags, item.name)">{{ item.name }}</button>
+        <button type="button" class="btn btn-ghost btn-sm gap-1" :aria-expanded="showsAllTags" @click="showsAllTags = !showsAllTags">{{ showsAllTags ? '收起' : `全部 ${ratings.tags.length} 种` }}<ChevronDown class="h-3.5 w-3.5 transition-transform" :class="{ 'rotate-180': showsAllTags }" /></button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <select v-model="choice.official" class="select select-sm w-auto" aria-label="官方等级">
+          <option :value="null">全部官方等级</option>
+          <option v-for="item in officials" :key="item" :value="item">官方 {{ officialText(item) }}</option>
+        </select>
+        <select v-if="hasResults" v-model="choice.result" class="select select-sm w-auto" aria-label="我的成绩">
+          <option value="">全部成绩</option>
+          <option value="no_fc">还没 FC</option>
+          <option value="no_ap">还没 AP</option>
+        </select>
+        <button v-if="isFiltered" type="button" class="btn btn-ghost btn-sm ml-auto gap-1" @click="reset"><RotateCcw class="h-3.5 w-3.5" />清空条件</button>
+      </div>
+    </section>
+
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
+      <p class="mr-auto text-sm" aria-live="polite"><b class="num text-lg">{{ filtered.length }}</b> 张谱<span v-if="sortedMeaning && choice.view !== 'wall'" class="ml-3 text-xs text-base-content/65">{{ choice.sort }}：{{ sortedMeaning }}</span></p>
+      <div v-if="choice.view !== 'wall'" class="flex items-center gap-1.5">
+        <select class="select select-sm w-auto" aria-label="排序" :value="choice.sort" @change="pickSort(($event.target as HTMLSelectElement).value)">
+          <option v-for="item in SORTS" :key="item.key" :value="item.key">按{{ item.label }}</option>
+          <optgroup label="按配置">
+            <option v-for="item in tagNames" :key="item" :value="item">{{ item }}</option>
+          </optgroup>
+        </select>
+        <button type="button" class="btn btn-sm btn-square" :aria-label="choice.rising ? '现在从小到大，点击反过来' : '现在从大到小，点击反过来'" :title="choice.rising ? '从小到大' : '从大到小'" @click="choice.rising = !choice.rising"><component :is="choice.rising ? ArrowUp : ArrowDown" class="h-4 w-4" /></button>
+      </div>
+      <select v-if="choice.view === 'table' || (choice.view === 'cards' && sortedTag >= 0)" v-model="choice.peers" class="select select-sm w-auto" aria-label="配置的数值和哪些谱比">
+        <option :value="false">和全部谱比</option>
+        <option :value="true">和同级谱比</option>
       </select>
-      <select v-model="tag" class="select select-sm w-auto" aria-label="突出的配置">
-        <option value="">全部配置</option>
-        <option v-for="item in ratings.tags" :key="item.name" :value="item.name">{{ item.name }}</option>
-      </select>
-      <select v-if="hasResults" v-model="result" class="select select-sm w-auto" aria-label="我的成绩">
-        <option value="">全部成绩</option>
-        <option value="no_fc">还没 FC</option>
-        <option value="no_ap">还没 AP</option>
-      </select>
-      <div class="join ml-auto">
-        <button type="button" class="btn btn-sm join-item" :class="{ 'btn-primary': mode === 'wall' }" :aria-pressed="mode === 'wall'" title="定数表" aria-label="定数表" @click="mode = 'wall'"><LayoutGrid class="h-4 w-4" /></button>
-        <button type="button" class="btn btn-sm join-item" :class="{ 'btn-primary': mode === 'list' }" :aria-pressed="mode === 'list'" title="列表，可以换排序" aria-label="列表" @click="mode = 'list'"><List class="h-4 w-4" /></button>
+      <div class="join" role="group" aria-label="显示方式">
+        <button v-for="item in VIEWS" :key="item.value" type="button" class="btn btn-sm join-item gap-1.5" :class="{ 'btn-primary': choice.view === item.value }" :aria-pressed="choice.view === item.value" @click="choice.view = item.value"><component :is="item.icon" class="h-4 w-4" />{{ item.label }}</button>
       </div>
     </div>
 
     <div v-if="!filtered.length" class="panel empty-state">
       <SearchX />
       <p>没有符合条件的谱面</p>
-      <button type="button" class="btn btn-sm btn-ghost" @click="reset">清除筛选</button>
+      <button type="button" class="btn btn-sm btn-ghost" @click="reset">清空条件</button>
     </div>
-
-    <!-- 定数表 -->
-    <template v-else-if="mode === 'wall'">
-      <p class="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-base-content/60">
-        <span>{{ filtered.length }} 张谱，点封面看单谱分析</span>
-        <span class="inline-flex items-center gap-1"><span class="mark is-up"><TrendingUp /></span>比官方等级高 {{ NOTABLE }} 以上</span>
-        <span class="inline-flex items-center gap-1"><span class="mark is-down"><TrendingDown /></span>低 {{ NOTABLE }} 以上</span>
-      </p>
-      <section v-for="section in sections" :key="section.whole" class="panel wall">
-        <header class="wall__head">
-          <span class="num wall__whole">{{ section.whole }}</span>
-          <span class="text-xs text-base-content/55">{{ section.count }} 张</span>
-        </header>
-        <div class="wall__rows">
-          <div v-for="row in section.rows" :key="row.key" class="wall__row">
-            <span class="num wall__tenth">{{ row.text }}</span>
-            <div class="wall__charts">
-              <button v-for="chart in row.charts" :key="chart.key" type="button" class="cover" :title="tooltip(chart)" :aria-label="tooltip(chart)" @click="emit('open', chart)">
-                <AssetImage :src="jacket(chart.musicId)" alt="" class="cover__image" />
-                <span v-if="Math.abs(delta(chart)) >= NOTABLE" class="mark cover__mark" :class="delta(chart) > 0 ? 'is-up' : 'is-down'"><TrendingUp v-if="delta(chart) > 0" /><TrendingDown v-else /></span>
-                <RankBadge :rank="rankOf(chart)" class="cover__rank" />
-                <span class="num cover__level">{{ officialText(chart.official) }}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-    </template>
-
-    <!-- 列表 -->
+    <RatingWall v-else-if="choice.view === 'wall'" :charts="filtered" :results="results" :title-of="titleOf" :jacket="jacket" @open="emit('open', $event)" />
+    <RatingHeat v-else-if="choice.view === 'table'" :charts="sorted" :tags="ratings.tags" :standings="standings" :peers="choice.peers" :results="results" :title-of="titleOf" :jacket="jacket" :sort="choice.sort" :rising="choice.rising" @open="emit('open', $event)" @sort="sortBy" />
     <template v-else>
-      <div class="flex flex-wrap items-center gap-1.5 px-1" role="group" aria-label="排序">
-        <button v-for="item in SORTS" :key="item.value" type="button" class="chip" :class="{ 'is-active': sort === item.value }" :aria-pressed="sort === item.value" @click="sortBy(item.value)">
-          {{ item.label }}
-          <component :is="descending ? ArrowDown : ArrowUp" v-if="sort === item.value" class="h-3.5 w-3.5" />
-        </button>
-        <span class="ml-auto text-xs text-base-content/60">{{ filtered.length }} 张谱</span>
-      </div>
-      <div class="panel divide-y divide-base-300 overflow-hidden">
-        <button v-for="chart in sorted.slice(0, shown)" :key="chart.key" type="button" class="line" @click="emit('open', chart)">
-          <AssetImage :src="jacket(chart.musicId)" alt="" class="h-12 w-12 shrink-0 rounded-md object-cover" />
-          <span class="min-w-0 flex-1">
-            <span class="block truncate text-sm font-semibold"><ZhText :text="titleOf(chart)" table="musics" path="title" layout="inline" /></span>
-            <span class="mt-1 flex items-center gap-1.5 overflow-hidden">
-              <DifficultyBadge :difficulty="chart.difficulty" :official="chart.official" />
-              <RankBadge :rank="rankOf(chart)" class="shrink-0" />
-              <span class="truncate text-xs text-base-content/60">{{ chart.tags.slice(0, 4).map(t => ratings.tags[t]?.name).join(' · ') }}</span>
-            </span>
-          </span>
-          <span class="line__cell hidden md:block"><b class="num">{{ chart.ap === null ? '—' : chart.ap.toFixed(2) }}</b><i>AP 定数</i></span>
-          <span class="line__cell hidden md:block"><b>{{ chart.fcBand === null ? '—' : FC_BANDS[chart.fcBand + 2] }}</b><i>同级 FC</i></span>
-          <span class="line__cell"><b class="num text-lg! text-primary">{{ chart.estimate.toFixed(2) }}</b><i class="num">{{ signed(delta(chart)) }}</i></span>
-        </button>
+      <div class="cards">
+        <RatingCard v-for="chart in sorted.slice(0, shown)" :key="chart.key" :chart="chart" :title="titleOf(chart)" :jacket="jacket(chart.musicId)" :rank="rankOf(chart)" :tags="ratings.tags" :wanted="choice.tags" :sorted="sortedTag" :value="valueText(chart)" @open="emit('open', chart)" />
       </div>
       <div v-if="shown < sorted.length" ref="sentinel" class="h-8"></div>
     </template>
@@ -274,187 +262,9 @@ function reset() {
 </template>
 
 <style scoped>
-.wall {
-  display: flex;
-  flex-direction: column;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 480px;
-}
-
-.wall__head {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  padding: 0.625rem 0.875rem 0;
-}
-
-.wall__whole {
-  color: var(--color-primary);
-  font-size: 2rem;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1;
-}
-
-.wall__rows {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: 0.875rem 1.125rem;
-  min-width: 0;
-  padding: 0.75rem 0.875rem 1rem;
-}
-
-/* 定数写在一条细线上，下面是这一档的封面；谱少的几档并排，多的自己占满一行 */
-.wall__row {
-  min-width: 0;
-}
-
-.wall__tenth {
-  display: block;
-  margin-bottom: 0.4375rem;
-  border-bottom: 1px solid var(--color-base-300);
-  color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
-  font-size: 0.875rem;
-  font-weight: 700;
-  line-height: 1.5rem;
-}
-
-.wall__charts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-}
-
-.cover {
-  position: relative;
-  width: 3.25rem;
-  height: 3.25rem;
-  border-radius: 0.5rem;
-  background-color: var(--color-base-300);
-  cursor: pointer;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
-}
-
-.cover:hover {
-  z-index: 1;
-  box-shadow: 0 0 0 2px var(--color-primary);
-  transform: scale(1.06);
-}
-
-.cover__image {
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  object-fit: cover;
-}
-
-.cover__level {
-  position: absolute;
-  right: 0.1875rem;
-  bottom: 0.1875rem;
-  padding: 0 0.25rem;
-  border-radius: 0.25rem;
-  background-color: rgb(12 14 20 / 0.76);
-  color: #fff;
-  font-size: 0.625rem;
-  font-weight: 600;
-  line-height: 0.9375rem;
-}
-
-.cover__rank {
-  position: absolute;
-  top: 0.125rem;
-  right: 0.125rem;
-  height: 0.9375rem;
-  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.5));
-}
-
-.mark {
-  display: inline-grid;
-  place-items: center;
-  width: 1rem;
-  height: 1rem;
-  border-radius: 0.25rem;
-}
-
-.mark :deep(svg) {
-  width: 0.75rem;
-  height: 0.75rem;
-  stroke-width: 3;
-}
-
-.mark.is-up {
-  background-color: #c2410c;
-  color: #fff;
-}
-
-.mark.is-down {
-  background-color: #0369a1;
-  color: #fff;
-}
-
-.cover__mark {
-  position: absolute;
-  bottom: 0.1875rem;
-  left: 0.1875rem;
-}
-
-.line {
-  display: flex;
-  align-items: center;
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18.5rem), 1fr));
   gap: 0.75rem;
-  width: 100%;
-  padding: 0.625rem 0.875rem;
-  text-align: left;
-  cursor: pointer;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 68px;
-}
-
-.line:hover {
-  background-color: color-mix(in oklab, var(--color-primary) 6%, transparent);
-}
-
-.line__cell {
-  flex: none;
-  width: 4.75rem;
-  text-align: right;
-}
-
-.line__cell b {
-  display: block;
-  font-size: 0.875rem;
-  line-height: 1.375rem;
-}
-
-.line__cell i {
-  color: color-mix(in oklab, var(--color-base-content) 55%, transparent);
-  font-size: 0.6875rem;
-  font-style: normal;
-}
-
-@media (min-width: 768px) {
-  .wall {
-    flex-direction: row;
-  }
-
-  .wall__head {
-    flex: none;
-    flex-direction: column;
-    gap: 0.25rem;
-    width: 5.5rem;
-    padding: 1rem 0 1rem 1.125rem;
-    border-right: 1px solid var(--color-base-300);
-  }
-
-  .wall__whole {
-    font-size: 2.75rem;
-  }
-
-  .cover {
-    width: 3.875rem;
-    height: 3.875rem;
-  }
 }
 </style>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, onMounted, watch, onBeforeUnmount } from 'vue'
+import { computed, nextTick, ref, shallowRef, onMounted, watch, onBeforeUnmount } from 'vue'
 import { useModalDialog } from '@/composables/useModalDialog'
-import { ArrowLeftRight, CircleHelp, ClipboardCopy, Download, ExternalLink, FileImage, Play, Search, Settings2, Sparkles, Trash2, TriangleAlert, X } from 'lucide-vue-next'
+import { ArrowLeftRight, ChartNoAxesColumn, CircleHelp, ClipboardCopy, Download, ExternalLink, FileImage, Play, Search, Settings2, Sparkles, Trash2, TriangleAlert, X } from 'lucide-vue-next'
 import {
   renderCustomScoreJsonToPng,
   renderCustomScoreJsonToPngWithRust,
@@ -23,6 +23,9 @@ import {
   type ConflictDiagnostic,
 } from '@/vendor/sekai-sus2img'
 import PageHeader from '@/components/PageHeader.vue'
+import CustomRatingDialog, { type CustomChart } from '@/components/rating/CustomRatingDialog.vue'
+import { parseLevelText } from '@/utils/chartRating'
+import { DIFFICULTY_ORDER } from '@/utils/difficulty'
 import { trackEvent } from '@/utils/analytics'
 
 const FORM_STORAGE_KEY = 'sus2img-form-data'
@@ -746,6 +749,32 @@ function parseCustomScoreJson(chartText: string): unknown {
   }
 }
 
+// 拟合定数：不用先生成图片，直接分析现在填的谱面
+const ratedChart = shallowRef<CustomChart | null>(null)
+const isOpeningRating = ref(false)
+
+async function openRating() {
+  error.value = null
+  isOpeningRating.value = true
+  try {
+    const chartText = await getChartText()
+    if (isJsonInput.value) parseCustomScoreJson(chartText)
+    const scoreJson = isJsonInput.value ? chartText : await convertSusToCustomScoreJson(chartText)
+    const wanted = form.value.difficulty.toLowerCase()
+    const fromFile = form.value.chart.trim() ? '' : chartFile.value?.name.replace(/\.[^.]+$/, '') ?? ''
+    ratedChart.value = {
+      title: form.value.title.trim() || fromFile || '自制谱',
+      scoreJson,
+      difficulty: DIFFICULTY_ORDER.find(item => wanted.includes(item)) ?? '',
+      level: parseLevelText(form.value.playlevel) === null ? '' : form.value.playlevel.trim(),
+    }
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '读取谱面失败'
+  } finally {
+    isOpeningRating.value = false
+  }
+}
+
 async function renderViaFrontend(chartText: string): Promise<Sus2ImgFrontendResult> {
   const bottomLeftImage = bottomLeftImageDataUrl.value || form.value.bottomLeftImageUrl.trim()
   const commonInput = {
@@ -1184,6 +1213,11 @@ function clearForm() {
               <Search v-else class="w-4 h-4" />
               {{ isAnalyzing ? 'SUS 兼容性检查中...' : '检查 SUS 兼容性' }}
             </button>
+            <button v-if="!isConvertMode" type="button" class="btn btn-outline btn-primary" :disabled="isOpeningRating" @click="openRating">
+              <span v-if="isOpeningRating" class="loading loading-spinner"></span>
+              <ChartNoAxesColumn v-else class="w-4 h-4" />
+              拟合定数与分析
+            </button>
             <button
               v-if="isConvertMode"
               type="submit"
@@ -1403,6 +1437,8 @@ function clearForm() {
         </div>
       </section>
     </div>
+
+    <CustomRatingDialog v-model="ratedChart" />
 
     <dialog ref="rebaseHelpDialog" class="modal" @close="onRebaseHelpDialogClose">
       <div class="modal-box max-h-[calc(100dvh-1rem)] max-w-2xl overflow-y-auto">

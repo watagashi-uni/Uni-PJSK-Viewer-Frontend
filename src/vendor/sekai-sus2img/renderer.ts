@@ -360,6 +360,16 @@ export interface RenderedSvg {
     height: number
 }
 
+/** A few bars of the chart by themselves; strips placed end to end line up with one another. */
+export interface ChartStrip {
+    /** Seconds from the start of the chart */
+    start: number
+    end: number
+    width: number
+    height: number
+    svg: () => string
+}
+
 type Point = [number, number]
 type Bezier = [Point, Point, Point, Point]
 type SpeedRenderPoint = {
@@ -1457,16 +1467,15 @@ class DrawingRenderer {
         return defs.join('\n')
     }
 
-    render(): RenderedSvg {
+    /** The chart a few bars at a time, broken where a line of the image ends. */
+    private sentences(): Array<{ from: number; to: number; renderer: SentenceRenderer }> {
         if (!this.score.notes.length) {
             throw new Error('谱面中没有可渲染的音符')
         }
 
         const nBars = Math.ceil(this.score.notes[this.score.notes.length - 1].bar.toNumber())
 
-        const drawings: Array<{ content: string; width: number; height: number }> = []
-        let totalWidth = 0
-        let totalHeight = 0
+        const sentences: Array<{ from: number; to: number; renderer: SentenceRenderer }> = []
 
         let bar = 0
         let event = new Event({
@@ -1503,22 +1512,52 @@ class DrawingRenderer {
                     const anchorBar = anchor.bar.toNumber()
                     return anchorBar >= bar - 1 && anchorBar < i + 1
                 })
-                const sentence = new SentenceRenderer(
+                const renderer = new SentenceRenderer(
                     this, bar, i,
                     sentenceGhosts.length ? sentenceGhosts : undefined,
                     sentenceCrash.length ? sentenceCrash : undefined,
                     sentenceFocus.length ? sentenceFocus : undefined,
-                ).render()
-                drawings.push(sentence)
-                totalWidth += sentence.width
-                if (totalHeight < sentence.height) {
-                    totalHeight = sentence.height
-                }
+                )
+                sentences.push({ from: bar, to: i, renderer })
                 bar = i
             }
 
             event = event.merge(currentEvent)
         }
+
+        return sentences
+    }
+
+    private renderDefinitions(): string {
+        return [
+            '<defs>',
+            `<style><![CDATA[${this.styleSheet}]]></style>`,
+            `<linearGradient id="decoration-gradient" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="var(--color-start)" /><stop offset="1" stop-color="var(--color-stop)" /></linearGradient>`,
+            `<linearGradient id="decoration-critical-gradient" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="var(--color-start)" /><stop offset="1" stop-color="var(--color-stop)" /></linearGradient>`,
+            this.renderNoteDefinitions(),
+            '</defs>',
+        ].join('\n')
+    }
+
+    renderStrips(): ChartStrip[] {
+        const width = this.laneWidth * this.nLanes + this.lanePadding * 2
+        return this.sentences().map(({ from, to, renderer }) => {
+            const start = this.score.getTime(from)
+            const end = this.score.getTime(to)
+            // Without the padding around a line, so that the next strip continues where this one ends.
+            const height = this.timeHeight * (end - start)
+            let svg = '' // a renderer collects as it goes, so it runs once
+            return {
+                start, end, width, height,
+                svg: () => svg ||= `<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(width)}" height="${fmt(height)}" viewBox="0 ${fmt(this.timePadding)} ${fmt(width)} ${fmt(height)}">${this.renderDefinitions()}${renderer.render().content}</svg>`,
+            }
+        })
+    }
+
+    render(): RenderedSvg {
+        const drawings = this.sentences().map(({ renderer }) => renderer.render())
+        const totalWidth = drawings.reduce((sum, drawing) => sum + drawing.width, 0)
+        const totalHeight = Math.max(0, ...drawings.map((drawing) => drawing.height))
 
         const width = totalWidth + this.lanePadding * 2
         const height = totalHeight + this.timePadding * 2 + this.metaSize + this.timePadding * 2
@@ -1531,17 +1570,7 @@ class DrawingRenderer {
             )}" viewBox="0 0 ${fmt(width)} ${fmt(height)}">`,
         )
         if (this.interactiveJudgment) parts.push(`<metadata data-judge-profiles="">${escapeXml(JSON.stringify(this.judgmentProfiles))}</metadata>`)
-        parts.push('<defs>')
-        parts.push(`<style><![CDATA[${this.styleSheet}]]></style>`)
-
-        parts.push(
-            `<linearGradient id="decoration-gradient" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="var(--color-start)" /><stop offset="1" stop-color="var(--color-stop)" /></linearGradient>`,
-        )
-        parts.push(
-            `<linearGradient id="decoration-critical-gradient" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="var(--color-start)" /><stop offset="1" stop-color="var(--color-stop)" /></linearGradient>`,
-        )
-        parts.push(this.renderNoteDefinitions())
-        parts.push('</defs>')
+        parts.push(this.renderDefinitions())
 
         parts.push(
             `<rect x="0" y="0" width="${fmt(width)}" height="${fmt(
@@ -1615,5 +1644,8 @@ export const renderScoreToSvg = (score: Score, options: RenderOptions): Rendered
     const renderer = new DrawingRenderer(score, options)
     return renderer.render()
 }
+
+export const renderScoreToStrips = (score: Score, options: RenderOptions): ChartStrip[] =>
+    new DrawingRenderer(score, options).renderStrips()
 
 export const defaultSus2ImgStyleSheet = `${DEFAULT_STYLE}\n${WHITE_STYLE}`

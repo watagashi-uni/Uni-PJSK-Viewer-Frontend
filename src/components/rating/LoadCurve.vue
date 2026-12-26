@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { timeText, type ChartDetail } from '@/utils/chartRating'
+import type { ChartClock } from './ChartScroll.vue'
 
-const props = defineProps<{ detail: ChartDetail; seconds: number }>()
+const props = defineProps<{ detail: ChartDetail; seconds: number; clock?: ChartClock }>()
+/** 点曲线：跳到这一秒 */
+const emit = defineEmits<{ seek: [time: number] }>()
 
 const WIDTH = 720
 const HEIGHT = 96
@@ -17,9 +20,12 @@ const windows = computed(() => props.detail.windows.map((w, i) => ({
 })))
 
 const hover = ref<number | null>(null)
-function move(event: PointerEvent) {
+function shareOf(event: MouseEvent) {
   const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  const share = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width))
+  return Math.min(1, Math.max(0, (event.clientX - box.left) / box.width))
+}
+function move(event: PointerEvent) {
+  const share = shareOf(event)
   hover.value = Math.min(props.detail.curve.length - 1, Math.floor(share * props.detail.curve.length))
 }
 const hovered = computed(() => {
@@ -32,7 +38,7 @@ const ticks = computed(() => [0, 0.25, 0.5, 0.75, 1].map(share => timeText(props
 
 <template>
   <div>
-    <div class="curve" @pointermove="move" @pointerdown="move" @pointerleave="hover = null">
+    <div class="curve" @pointermove="move" @pointerdown="move" @pointerleave="hover = null" @click="emit('seek', detail.start + shareOf($event) * length)">
       <span v-for="w in windows" :key="w.index" class="curve__window" :style="{ left: `${w.left}%`, width: `${w.width}%` }">
         <i>{{ w.index }}</i>
       </span>
@@ -40,6 +46,7 @@ const ticks = computed(() => [0, 0.25, 0.5, 0.75, 1].map(share => timeText(props
         <polygon :points="area" class="curve__area" />
         <polyline :points="line.join(' ')" class="curve__line" vector-effect="non-scaling-stroke" />
       </svg>
+      <span v-if="clock" class="curve__now" :style="{ left: `${xOf(clock.time.value) * 100}%` }"></span>
       <template v-if="hovered">
         <span class="curve__cross" :style="{ left: `${hovered.left}%` }"></span>
         <span class="curve__tip num" :style="{ left: `clamp(3rem, ${hovered.left}%, calc(100% - 3rem))` }">{{ hovered.time }} · {{ hovered.value }}%</span>
@@ -55,6 +62,17 @@ const ticks = computed(() => [0, 0.25, 0.5, 0.75, 1].map(share => timeText(props
   height: 6rem;
   margin-top: 1.25rem;
   border-bottom: 1px solid var(--color-base-300);
+  cursor: pointer;
+}
+
+.curve__now {
+  position: absolute;
+  inset-block: -0.25rem 0;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background-color: var(--color-base-content);
+  pointer-events: none;
 }
 
 .curve svg {

@@ -1,6 +1,6 @@
 import { ref, shallowRef, watch } from 'vue'
 import { masterApiBaseUrl } from '@/api/masterClient'
-import { parseDetail, parseRatings, type ChartDetail, type ChartRating, type ChartRatings } from '@/utils/chartRating'
+import { parseDetail, parseLevels, parseRatings, type ChartDetail, type ChartLevels, type ChartRating, type ChartRatings } from '@/utils/chartRating'
 import { DIFFICULTY_ORDER } from '@/utils/difficulty'
 
 /**
@@ -12,6 +12,8 @@ const ratings = shallowRef<ChartRatings | null>(null)
 const isLoading = ref(false)
 const error = ref('')
 let details: Promise<any> | null = null
+const levels = shallowRef<ChartLevels | null>(null)
+let levelsRequest: Promise<void> | null = null
 
 async function fetchJson(name: string): Promise<any> {
   const response = await fetch(`${masterApiBaseUrl}/chart-rating/${name}.json`, { credentials: 'omit' })
@@ -44,8 +46,19 @@ async function loadDetail(chart: ChartRating): Promise<ChartDetail | null> {
   }
 }
 
+/** 按配置排序用，只有定数表需要；拿不到时改用和同级谱比的数值 */
+function ensureLevels(): Promise<void> {
+  levelsRequest ??= fetchJson('levels')
+    .then((data) => { levels.value = parseLevels(data, DIFFICULTY_ORDER) })
+    .catch((e) => {
+      levelsRequest = null
+      console.error('获取配置强度失败:', e)
+    })
+  return levelsRequest
+}
+
 export function useChartRatings() {
-  return { ratings, isLoading, error, ensure, loadDetail }
+  return { ratings, levels, isLoading, error, ensure, ensureLevels, loadDetail }
 }
 
 export type B30Constant = 'official' | 'fitted'
