@@ -116,7 +116,7 @@ const facts = computed(() => {
         </button>
       </div>
 
-      <section class="mt-3 grid gap-3 sm:grid-cols-[13rem_minmax(0,1fr)]">
+      <section class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-[13rem_minmax(0,1fr)]">
         <div class="well flex flex-col justify-center px-4 py-3">
           <span class="text-xs text-base-content/60">拟合定数</span>
           <span class="num text-4xl font-bold leading-tight text-primary">{{ chart.estimate.toFixed(2) }}</span>
@@ -131,7 +131,7 @@ const facts = computed(() => {
         </dl>
       </section>
 
-      <section class="mt-5 grid items-start gap-5 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+      <section class="mt-5 grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div>
           <h3 class="section-title">配置</h3>
           <SkillRadar :corners="corners" :label="`${title} 的配置图`" middle="数字是比百分之几的同级谱更多，中间一圈是 50" />
@@ -154,7 +154,7 @@ const facts = computed(() => {
         <div v-else-if="!detail" class="skeleton mt-3 h-24"></div>
         <template v-else>
           <LoadCurve :detail="detail" :seconds="chart.seconds" />
-          <ol class="mt-3 grid gap-2 sm:grid-cols-3">
+          <ol class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
             <li v-for="(w, i) in detail.windows" :key="i" class="well px-3 py-2 text-xs">
               <b class="num">{{ i + 1 }}. {{ timeText(w.time) }}</b>
               <span class="ml-2 text-base-content/65">{{ w.tags.map(t => tags[t]?.name).join('、') }}</span>

@@ -173,7 +173,7 @@ const percent = (pick: Pick) => `${Math.round(Math.min(0.95, pick.chance) * 100)
               和你自己在同难度谱上的平均水平比。+0.5 表示遇到突出这种配置的谱，相当于难度低了 0.5 级。
               按 {{ skill.charts }} 张成绩推算；成绩只有 Clear、FC、AP 三档，灰色的是还看不准的。
             </p>
-            <div class="mt-3 grid items-start gap-6 lg:grid-cols-2">
+            <div class="mt-3 grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
               <SkillRadar :corners="corners" label="各配置相对自己平均水平的强弱" middle="中间一圈是你的平均水平，越靠外越擅长" />
               <div class="space-y-5">
                 <div v-for="group in [{ title: '擅长', items: strong, tone: 'is-strong', empty: '还没有明显擅长的配置。' }, { title: '待加强', items: weak, tone: 'is-weak', empty: '还没有明显待加强的配置。' }]" :key="group.title">
@@ -190,7 +190,7 @@ const percent = (pick: Pick) => `${Math.round(Math.min(0.95, pick.chance) * 100)
             </div>
             <details class="mt-4 border-t border-base-300 pt-3">
               <summary class="cursor-pointer text-sm font-semibold text-primary">查看全部配置</summary>
-              <div class="mt-3 grid gap-x-8 lg:grid-cols-2">
+              <div class="mt-3 grid grid-cols-1 gap-x-8 lg:grid-cols-2">
                 <div v-for="s in ranked" :key="s.name" class="bar" :class="{ 'is-faint': !s.clear }" :title="evidence(s)">
                   <span class="w-16 shrink-0 text-xs font-medium">{{ s.name }}</span>
                   <span class="bar__track">
@@ -206,7 +206,7 @@ const percent = (pick: Pick) => `${Math.round(Math.min(0.95, pick.chance) * 100)
             </details>
           </section>
 
-          <div class="grid gap-4 lg:grid-cols-3">
+          <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
             <section v-for="group in pickGroups" :key="group.key" class="panel p-4">
               <h2 class="flex items-center gap-2 font-bold"><component :is="group.icon" class="h-4 w-4 text-primary" />{{ group.title }}</h2>
               <p class="mt-1 text-xs text-base-content/60">{{ group.note }}</p>
