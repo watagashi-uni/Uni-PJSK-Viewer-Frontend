@@ -40,6 +40,7 @@ import { renderCustomScoreJsonToSvg, renderSusToSvg, type Sus2ImgFrontendResult 
 import { displayImageUrl } from '@/utils/derivedAssets'
 import { expandCompactChart, isCompactChart } from '@/utils/officialChartJson'
 import { versionedChartUrl } from '@/utils/chartVersions'
+import SongRating from '@/components/rating/SongRating.vue'
 import ChartJudgmentPreview from '@/components/ChartJudgmentPreview.vue'
 import { DIFFICULTY_COLORS, DIFFICULTY_LABELS, difficultyBackground, difficultyStyle } from '@/utils/difficulty'
 import { trackEvent } from '@/utils/analytics'
@@ -1581,6 +1582,7 @@ const isExpired = computed(() => {
                     </button>
                   </div>
                 </div>
+                <SongRating :music-id="musicId" :difficulty="selectedChart.musicDifficulty" :title="music.title" :jacket="displayImageUrl(coverUrl)" />
               </div>
             </section>
 

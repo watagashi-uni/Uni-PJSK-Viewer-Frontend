@@ -17,7 +17,7 @@ import {
 } from '@/utils/chartRating'
 import type { MusicResults } from '@/utils/musicResults'
 
-const props = defineProps<{ title: string; jacket: string; results: MusicResults }>()
+const props = defineProps<{ title: string; jacket: string; results: MusicResults; hideSongLink?: boolean }>()
 /** 正在看的谱；null 时关闭 */
 const chart = defineModel<ChartRating | null>({ required: true })
 
@@ -95,7 +95,7 @@ const facts = computed(() => {
           <div class="mt-2 flex flex-wrap items-center gap-2">
             <DifficultyBadge :difficulty="chart.difficulty" :official="chart.official" />
             <RankBadge :rank="rank" />
-            <RouterLink :to="`/musics/${chart.musicId}`" class="link link-hover inline-flex items-center gap-1 text-xs text-primary">歌曲详情 <ExternalLink class="h-3 w-3" /></RouterLink>
+            <RouterLink v-if="!hideSongLink" :to="`/musics/${chart.musicId}`" class="link link-hover inline-flex items-center gap-1 text-xs text-primary">歌曲详情 <ExternalLink class="h-3 w-3" /></RouterLink>
           </div>
         </div>
       </header>
