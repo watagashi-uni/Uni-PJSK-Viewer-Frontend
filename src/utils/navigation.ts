@@ -2,7 +2,7 @@ import type { Component } from 'vue'
 import {
   Home, Music, Image, Users, Shirt, Trophy, Smile, Boxes, Wrench, BookOpen,
   Calendar, BarChart3, Gift, Radio, AudioLines, CalendarDays,
-  Zap, FileImage, PenLine, Dices,
+  Zap, FileImage, PenLine, Dices, ChartNoAxesColumn,
   User, History, Layers3, House, Settings, Info, Megaphone,
 } from 'lucide-vue-next'
 
@@ -34,7 +34,7 @@ export const navGroups: NavGroup[] = [
   {
     title: '图鉴',
     items: [
-      { to: '/musics', label: '歌曲', icon: Music, description: '歌曲、谱面难度和试听', keywords: 'music song 乐曲 曲目 谱面 定数' },
+      { to: '/musics', label: '歌曲', icon: Music, description: '歌曲、谱面难度和试听', keywords: 'music song 乐曲 曲目 谱面 定数 b30' },
       { to: '/cards', label: '卡片', icon: Image, description: '卡面、技能和综合力', keywords: 'card 卡牌 卡面' },
       { to: '/characters', label: '角色', icon: Users, description: '角色档案和相关卡片', keywords: 'character 人物 生日' },
       { to: '/costumes', label: '衣装', icon: Shirt, description: '3D 衣装和发型', keywords: 'costume 服装 模型' },
@@ -60,6 +60,7 @@ export const navGroups: NavGroup[] = [
     title: '工具',
     items: [
       { to: '/deck-recommend', label: '自动组队', icon: Zap, description: '按活动或歌曲推荐卡组', keywords: 'deck 组卡 配队 综合力' },
+      { to: '/chart-rating', label: '谱面定数', icon: ChartNoAxesColumn, description: '拟合定数表、谱面配置和成绩分析', keywords: 'rating 拟合 定数 配置 b30 成绩 分析 推分 难度' },
       { to: '/sus2img', label: '谱面转图片', icon: FileImage, description: 'SUS / JSON 谱面转图片和在线预览', keywords: 'sus chart 谱面预览 图片' },
       { to: '/custom-score-maker', label: '谱面 Maker', icon: PenLine, description: '浏览游戏内的自制谱面', keywords: 'custom score 自制谱 创作谱面' },
       { to: '/costumes/custom', label: '衣装自由搭配', icon: Dices, description: '自由组合服装、发饰和发型', keywords: 'costume 3d 换装 搭配' },

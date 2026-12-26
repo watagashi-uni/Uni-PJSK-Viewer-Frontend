@@ -18,6 +18,7 @@
     "test:story": "node --test tests/storyPlayback.test.mjs tests/storyPlayerAssets.test.mjs",
     "test:story:browser": "node tests/story-player-browser.mjs",
     "test:translations": "node --test tests/translations.test.mjs",
+    "test:chart-rating": "node --test tests/chartRating.test.mjs",
     "test:chart-versions": "node --test tests/chartVersions.test.mjs"
   },
   "dependencies": {

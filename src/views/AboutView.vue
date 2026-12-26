@@ -72,6 +72,16 @@ SOFTWARE.`,
     ],
   },
   {
+    name: 'pjsk-rating',
+    role: '拟合定数和谱面配置',
+    description: '「谱面定数」页和 B30 里的拟合定数、配置分析来自这个项目，仅供参考。模型参考了プロジェクトセカイ攻略 Wiki 的难度表和腐食（@MaengZombie）的 EMERALD♯。',
+    license: 'MIT',
+    links: [
+      { label: 'GitHub', href: 'https://github.com/watagashi-uni/pjsk-rating' },
+      { label: '数据来源说明', href: 'https://github.com/watagashi-uni/pjsk-rating/blob/main/NOTICE.md' },
+    ],
+  },
+  {
     name: 'MikuMikuWorld',
     role: 'JSON 转 SUS',
     description: 'JSON 转 SUS 功能基于修改后的 MikuMikuWorld 导出器：从导出器中提取转换部分，再通过 Emscripten 构建为 json_to_sus_wasm.js 加载胶水与 json_to_sus_wasm.wasm 二进制。修改后的导出器源码未公开；原项目采用 MIT 协议。',

@@ -100,6 +100,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '卡片详情' },
     },
     {
+        path: '/chart-rating',
+        name: 'ChartRating',
+        component: () => import('@/views/ChartRatingView.vue'),
+        meta: { title: '谱面定数', spoilerList: true },
+    },
+    {
         path: '/stamps',
         name: 'Stamps',
         component: () => import('@/views/StampsView.vue'),

@@ -81,6 +81,10 @@ import AssetImage from '@/components/AssetImage.vue'
 import { toRomaji } from '@/utils/kanaToRomaji'
 import { matchAlias, normalizeSearchText, type AliasMatch } from '@/utils/globalSearch'
 import { useMusicAliases } from '@/composables/useMusicAliases'
+import { useB30Constant, useChartRatings } from '@/composables/useChartRatings'
+import B30ConstantToggle from '@/components/rating/B30ConstantToggle.vue'
+import { chartKey, RATING_REPOSITORY } from '@/utils/chartRating'
+import { bestThirty, bestThirtyRating, parseMusicResults, type BestEntry, type MusicResults } from '@/utils/musicResults'
 import AccountSelector from '@/components/AccountSelector.vue'
 import { APPEND_GRADIENT, DIFFICULTY_COLORS, difficultyBackground } from '@/utils/difficulty'
 import { playLevelSortKey } from '@/utils/playLevel'
@@ -166,14 +170,6 @@ interface ReleaseCondition {
   releaseConditionType: string
 }
 
-interface UserMusicResult {
-  musicId: number
-  musicDifficultyType: string
-  playResult: string
-  highScore: number
-  playType: string
-}
-
 interface MusicAchievement {
   id: number
   musicDifficultyType?: string
@@ -252,7 +248,7 @@ const viewMode = ref<'grid' | 'list' | 'b30' | 'level'>(restored?.viewMode ?? 'g
 
 // 成绩数据（从缓存加载，不自动刷新）
 // Suite 成绩数据量很大，使用 shallowRef 避免深层响应式代理导致卡顿
-const musicResultsMap = shallowRef<Record<number, Record<string, string>>>({})
+const musicResultsMap = shallowRef<MusicResults>({})
 const ownedMusicIds = shallowRef<Set<number>>(new Set())
 const musicAchievementCountMap = shallowRef<Record<number, number>>({})
 const hasOwnershipData = ref(false)
@@ -368,23 +364,8 @@ async function handleSuiteRefresh() {
 }
 
 function parseSuiteData(data: any) {
-  const results: Record<number, Record<string, string>> = {}
-  const userMusicResults: UserMusicResult[] = data.userMusicResults || data.user_music_results || []
-
-  for (const r of userMusicResults) {
-    if (!results[r.musicId]) results[r.musicId] = {}
-    const entry = results[r.musicId]!
-    const diff = r.musicDifficultyType
-    const current = entry[diff] || ''
-    const rank: string = { full_perfect: 'AP', full_combo: 'FC', clear: 'C' }[r.playResult] || ''
-    if (!rank) continue
-    const priority: Record<string, number> = { 'AP': 3, 'FC': 2, 'C': 1, '': 0 }
-    if ((priority[rank] || 0) > (priority[current] || 0)) {
-      entry[diff] = rank
-    }
-  }
   // 使用不可变替换触发更新，减少深层追踪成本
-  musicResultsMap.value = results
+  musicResultsMap.value = parseMusicResults(data)
 
   const userMusics = data.userMusics ?? data.user_musics
   hasOwnershipData.value = Array.isArray(userMusics)
@@ -409,43 +390,28 @@ function parseSuiteData(data: any) {
   }
 }
 
-// B30 计算
-interface B30Entry {
-  musicId: number
-  difficulty: string
-  rank: string
-  playLevel: number
-  score: number
+// B30 计算：官方等级（带 + 的按 .5 计，26+ → 26.5）或拟合定数
+const b30Constant = useB30Constant()
+const chartRatings = useChartRatings()
+const isFittedB30 = computed(() => b30Constant.value === 'fitted')
+watch([isFittedB30, viewMode], ([fitted, mode]) => { if (fitted && mode === 'b30') void chartRatings.ensure() }, { immediate: true })
+
+const b30List = computed<BestEntry[]>(() => {
+  if (!hasSuiteData.value) return []
+  const fitted = isFittedB30.value ? chartRatings.ratings.value : null
+  if (isFittedB30.value && !fitted) return []
+  return bestThirty(musicResultsMap.value, (musicId, diff) => {
+    if (isExpired(musicId)) return undefined
+    return fitted ? fitted.byKey.get(chartKey(musicId, diff))?.estimate : officialConstant(musicId, diff)
+  })
+})
+
+function officialConstant(musicId: number, diff: string): number | undefined {
+  const level = musicDifficultiesMap.value[musicId]?.[diff]
+  return level === undefined ? undefined : playLevelSortKey(level, isPlusLevel(musicId, diff))
 }
 
-const b30List = computed<B30Entry[]>(() => {
-  if (!hasSuiteData.value) return []
-  const entries: B30Entry[] = []
-  const diffMap = musicDifficultiesMap.value
-  const resultsMap = musicResultsMap.value
-
-  for (const [musicIdStr, diffResults] of Object.entries(resultsMap)) {
-    const musicId = Number(musicIdStr)
-    if (isExpired(musicId)) continue
-    for (const [diff, rank] of Object.entries(diffResults)) {
-      if (rank !== 'AP' && rank !== 'FC') continue
-      const intLevel = diffMap[musicId]?.[diff]
-      if (intLevel === undefined) continue
-      // 官方等级为定数，带 + 的按 .5 计（26+ → 26.5）
-      const constant = playLevelSortKey(intLevel, isPlusLevel(musicId, diff))
-      const score = rank === 'AP' ? constant + 1.5 : constant
-      entries.push({ musicId, difficulty: diff, rank, playLevel: constant, score })
-    }
-  }
-
-  entries.sort((a, b) => b.score - a.score)
-  return entries.slice(0, 30)
-})
-
-const b30Rating = computed(() => {
-  const total = b30List.value.reduce((sum, e) => sum + e.score, 0)
-  return b30List.value.length > 0 ? total / 30 : 0
-})
+const b30Rating = computed(() => bestThirtyRating(b30List.value))
 
 // 定数表整体进度
 const levelStats = computed(() => {
@@ -1747,6 +1713,7 @@ watch(totalPages, (pages) => {
             </div>
             
             <div class="flex flex-wrap items-center gap-3 text-sm">
+              <B30ConstantToggle />
               <button 
                 class="btn btn-sm btn-outline gap-1" 
                 :disabled="isGeneratingImage || b30List.length === 0"
@@ -1758,12 +1725,24 @@ watch(totalPages, (pages) => {
               </button>
               
               <div class="text-xs text-base-content/40 border-l border-base-300 pl-3 leading-tight flex items-center">
-                定数为官方等级，带 + 的按 .5 计
+                <span v-if="isFittedB30">
+                  拟合定数由程序算出，仅供参考 ·
+                  <a :href="RATING_REPOSITORY" target="_blank" rel="noopener noreferrer" class="link link-hover text-primary">pjsk-rating</a> ·
+                  <RouterLink to="/chart-rating?tab=me" class="link link-hover text-primary">成绩分析</RouterLink>
+                </span>
+                <span v-else>定数为官方等级，带 + 的按 .5 计</span>
               </div>
             </div>
           </div>
 
-          <div v-if="b30List.length === 0" class="text-center py-10 text-base-content/50">
+          <div v-if="isFittedB30 && !chartRatings.ratings.value" class="text-center py-10 text-base-content/60">
+            <span v-if="chartRatings.isLoading.value" class="loading loading-spinner text-primary"></span>
+            <template v-else>
+              <p class="mb-2">{{ chartRatings.error.value || '拟合定数还没有加载' }}</p>
+              <button class="btn btn-sm" @click="chartRatings.ensure()">重试</button>
+            </template>
+          </div>
+          <div v-else-if="b30List.length === 0" class="text-center py-10 text-base-content/50">
             无 FC/AP 成绩
           </div>
 
@@ -1786,7 +1765,7 @@ watch(totalPages, (pages) => {
                     class="px-1.5 py-0.5 rounded text-[10px] font-bold"
                     :style="diffBackgroundStyle(entry.difficulty)"
                   >
-                    {{ diffLabels[entry.difficulty] }} <PlayLevel :level="Math.floor(entry.playLevel)" :plus="entry.playLevel % 1 !== 0" />
+                    {{ diffLabels[entry.difficulty] }} <PlayLevel :level="musicDifficultiesMap[entry.musicId]?.[entry.difficulty]" :plus="isPlusLevel(entry.musicId, entry.difficulty)" />
                   </span>
                   <span
                     v-if="entry.rank === 'AP'"
@@ -1798,9 +1777,10 @@ watch(totalPages, (pages) => {
                     class="px-1.5 py-0.5 rounded text-[10px] font-extrabold tracking-wide text-white"
                     style="background: linear-gradient(135deg, #f87171, #ea580c); text-shadow: 0 1px 2px rgba(0,0,0,.25)"
                   >FC</span>
+                  <span v-if="isFittedB30" class="num text-base-content/60">拟合 {{ entry.constant.toFixed(2) }}</span>
                 </div>
               </div>
-              <div class="text-sm font-mono font-bold text-primary">{{ entry.score.toFixed(1) }}</div>
+              <div class="text-sm font-mono font-bold text-primary">{{ entry.score.toFixed(isFittedB30 ? 2 : 1) }}</div>
             </div>
           </div>
         </template>
@@ -2174,12 +2154,12 @@ watch(totalPages, (pages) => {
             <div class="text-base font-bold truncate leading-tight mb-1" :title="getMusicTitle(entry.musicId)">
               <ZhText :text="getMusicTitle(entry.musicId)" table="musics" path="title" layout="inline" />
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1.5">
               <span 
-                class="px-2 py-0.5 rounded text-xs font-bold leading-none"
+                class="px-2 py-0.5 rounded text-xs whitespace-nowrap font-bold leading-none"
                 :style="diffBackgroundStyle(entry.difficulty)"
               >
-                {{ diffLabels[entry.difficulty] }} <PlayLevel :level="Math.floor(entry.playLevel)" :plus="entry.playLevel % 1 !== 0" />
+                {{ diffLabels[entry.difficulty] }} <PlayLevel :level="musicDifficultiesMap[entry.musicId]?.[entry.difficulty]" :plus="isPlusLevel(entry.musicId, entry.difficulty)" />
               </span>
               <span
                 v-if="entry.rank === 'AP'"
@@ -2191,9 +2171,10 @@ watch(totalPages, (pages) => {
                 class="px-2 py-0.5 rounded text-xs font-extrabold tracking-wide text-white leading-none"
                 style="background: linear-gradient(135deg, #f87171, #ea580c);"
               >FC</span>
+              <span v-if="isFittedB30" class="num whitespace-nowrap text-xs text-base-content/60">{{ entry.constant.toFixed(2) }}</span>
             </div>
           </div>
-          <div class="text-lg font-mono font-black text-primary pr-2 shrink-0">{{ entry.score.toFixed(2) }}</div>
+          <div class="text-lg font-mono font-black text-primary shrink-0">{{ entry.score.toFixed(2) }}</div>
         </div>
       </div>
 
@@ -2205,7 +2186,7 @@ watch(totalPages, (pages) => {
           <span>{{ siteUrl }}</span>
         </div>
         <div>
-          定数: 官方等级（带 + 按 .5 计）
+          {{ isFittedB30 ? '定数: 拟合定数（仅供参考），github.com/watagashi-uni/pjsk-rating' : '定数: 官方等级（带 + 按 .5 计）' }}
         </div>
       </div>
     </div>

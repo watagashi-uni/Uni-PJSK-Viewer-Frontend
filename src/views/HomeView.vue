@@ -16,6 +16,7 @@ import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import AssetImage from '@/components/AssetImage.vue'
 import ThemeMenu from '@/components/ThemeMenu.vue'
 import GachaBanner from '@/components/GachaBanner.vue'
+import ChartRatingPromo from '@/components/ChartRatingPromo.vue'
 import StoryPlayerPromo from '@/components/StoryPlayerPromo.vue'
 import type { EventData, MusicData } from '@/types/master'
 
@@ -621,6 +622,7 @@ onMounted(async () => {
       </aside>
     </div>
 
+    <ChartRatingPromo />
     <StoryPlayerPromo />
 
     <!-- 友站 -->
