@@ -22,6 +22,7 @@ import {
   type Sus2ImgSkin,
   type ConflictDiagnostic,
 } from '@/vendor/sekai-sus2img'
+import { useChartCover } from '@/composables/useAccountPicture'
 import PageHeader from '@/components/PageHeader.vue'
 import CustomRatingDialog, { type CustomChart } from '@/components/rating/CustomRatingDialog.vue'
 import { parseLevelText } from '@/utils/chartRating'
@@ -98,6 +99,7 @@ const diagnostics = ref<ConflictDiagnostic[]>([])
 const selectedConflictId = ref<string | null>(null)
 const svgPreviewContainer = ref<HTMLDivElement | null>(null)
 
+const cover = useChartCover()
 let frontendResult: Sus2ImgFrontendResult | null = null
 
 const resetFrontendResult = () => {
@@ -576,10 +578,10 @@ async function ensureSvgPreview(chartText: string, diagnosticsForGhost?: Conflic
       ? await renderSusToSvgWithConflictOverlay({
           ...baseInput,
           diagnostics: diagnosticsForGhost,
-        })
+        }, { cover })
       : form.value.engine === 'rust'
-        ? await renderSusToSvgWithRust(baseInput)
-        : await renderSusToSvg(baseInput)
+        ? await renderSusToSvgWithRust(baseInput, { cover })
+        : await renderSusToSvg(baseInput, { cover })
 
     resultSvgText.value = preview.svgText
     renderedChartText.value = chartText
@@ -798,13 +800,13 @@ async function renderViaFrontend(chartText: string): Promise<Sus2ImgFrontendResu
 
     if (form.value.format === 'png') {
       return form.value.engine === 'rust'
-        ? await renderCustomScoreJsonToPngWithRust(input)
-        : await renderCustomScoreJsonToPng(input)
+        ? await renderCustomScoreJsonToPngWithRust(input, { cover })
+        : await renderCustomScoreJsonToPng(input, { cover })
     }
 
     return form.value.engine === 'rust'
-      ? await renderCustomScoreJsonToSvgWithRust(input)
-      : await renderCustomScoreJsonToSvg(input)
+      ? await renderCustomScoreJsonToSvgWithRust(input, { cover })
+      : await renderCustomScoreJsonToSvg(input, { cover })
   }
 
   const input = {
@@ -815,13 +817,13 @@ async function renderViaFrontend(chartText: string): Promise<Sus2ImgFrontendResu
 
   if (form.value.format === 'png') {
     return form.value.engine === 'rust'
-      ? await renderSusToPngWithRust(input)
-      : await renderSusToPng(input)
+      ? await renderSusToPngWithRust(input, { cover })
+      : await renderSusToPng(input, { cover })
   }
 
   return form.value.engine === 'rust'
-    ? await renderSusToSvgWithRust(input)
-    : await renderSusToSvg(input)
+    ? await renderSusToSvgWithRust(input, { cover })
+    : await renderSusToSvg(input, { cover })
 }
 
 async function handleFormSubmit() {

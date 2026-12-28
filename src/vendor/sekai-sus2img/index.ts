@@ -65,6 +65,8 @@ export interface CustomScoreJsonRenderInput {
 export interface Sus2ImgRuntimeOptions {
     assetOrigin?: string
     pngRenderer?: (svg: string, width: number, height: number) => Promise<Blob>
+    /** An image (data URL) repeated over the whole chart. */
+    cover?: () => Promise<string | null>
 }
 
 export interface Sus2ImgFrontendResult {
@@ -286,6 +288,14 @@ const resolveHrefForFetch = (href: string): string => {
     return new URL(href, window.location.href).toString()
 }
 
+const finishSvg = async (rawSvgText: string, width: number, height: number, runtimeOptions?: Sus2ImgRuntimeOptions): Promise<string> => {
+    const [svgText, cover] = await Promise.all([inlineSvgImages(rawSvgText), runtimeOptions?.cover?.()])
+    const end = svgText.lastIndexOf('</svg>')
+    if (!cover || end < 0) return svgText
+    const side = Math.max(384, Math.round(width / 2))
+    return `${svgText.slice(0, end)}<pattern id="chart-cover" width="${side}" height="${side}" patternUnits="userSpaceOnUse"><image href="${cover}" width="${side}" height="${side}"/></pattern><rect width="${width}" height="${height}" fill="url(#chart-cover)" pointer-events="none"/>${svgText.slice(end)}`
+}
+
 const inlineSvgImages = async (svgText: string): Promise<string> => (await imageInliner(svgText))(svgText)
 
 /** Downloads the images an SVG refers to; the result puts them into any SVG that uses the same ones. */
@@ -418,7 +428,7 @@ export const renderSusToSvgWithConflictOverlay = async (
         crashMarkers,
         focusAnchors,
     )
-    const svgText = await inlineSvgImages(rawSvgText)
+    const svgText = await finishSvg(rawSvgText, width, height, runtimeOptions)
     const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' })
     const url = URL.createObjectURL(blob)
 
@@ -438,7 +448,7 @@ export const renderCustomScoreJsonToSvg = async (
     runtimeOptions?: Sus2ImgRuntimeOptions,
 ): Promise<Sus2ImgFrontendResult> => {
     const { svgText: rawSvgText, width, height } = customScoreJsonToSvgPayload(input, runtimeOptions)
-    const svgText = await inlineSvgImages(rawSvgText)
+    const svgText = await finishSvg(rawSvgText, width, height, runtimeOptions)
     const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' })
     const url = URL.createObjectURL(blob)
 
@@ -471,7 +481,7 @@ export const renderCustomScoreJsonToSvgWithRust = async (
     runtimeOptions?: Sus2ImgRuntimeOptions,
 ): Promise<Sus2ImgFrontendResult> => {
     const { svgText: rawSvgText, width, height } = await customScoreJsonToRustSvgPayload(input, runtimeOptions)
-    const svgText = await inlineSvgImages(rawSvgText)
+    const svgText = await finishSvg(rawSvgText, width, height, runtimeOptions)
     const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' })
     const url = URL.createObjectURL(blob)
 
@@ -491,7 +501,7 @@ export const renderCustomScoreJsonToPng = async (
     runtimeOptions?: Sus2ImgRuntimeOptions,
 ): Promise<Sus2ImgFrontendResult> => {
     const { svgText: rawSvgText, width, height } = customScoreJsonToSvgPayload(input, runtimeOptions)
-    const svgText = await inlineSvgImages(rawSvgText)
+    const svgText = await finishSvg(rawSvgText, width, height, runtimeOptions)
     const pngBlob = await (runtimeOptions?.pngRenderer ?? defaultPngRenderer)(svgText, width, height)
     const url = URL.createObjectURL(pngBlob)
 
@@ -511,7 +521,7 @@ export const renderCustomScoreJsonToPngWithRust = async (
     runtimeOptions?: Sus2ImgRuntimeOptions,
 ): Promise<Sus2ImgFrontendResult> => {
     const { svgText: rawSvgText, width, height } = await customScoreJsonToRustSvgPayload(input, runtimeOptions)
-    const svgText = await inlineSvgImages(rawSvgText)
+    const svgText = await finishSvg(rawSvgText, width, height, runtimeOptions)
     const pngBlob = await (runtimeOptions?.pngRenderer ?? defaultPngRenderer)(svgText, width, height)
     const url = URL.createObjectURL(pngBlob)
 

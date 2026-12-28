@@ -20,6 +20,7 @@ import {
 import type { Costume3d, CardCostume3d, CostumeGroup } from '@/types/costume'
 import ZhText from '@/components/ZhText.vue'
 import { useCharacterName } from '@/composables/useCharacterName'
+import SpoilerHidden from '@/components/SpoilerHidden.vue'
 import { useSpoilerWatermark } from '@/composables/useSpoilerWatermark'
 
 interface Character {
@@ -62,7 +63,7 @@ const assetsHost = computed(() => settingsStore.assetsHost)
 
 const group = ref<CostumeGroup | null>(null)
 // 显示未公开内容时加剧透水印，判断与剧透过滤使用同一个时间
-useSpoilerWatermark(() => !!group.value?.publishedAt && group.value.publishedAt > Date.now())
+const spoilerHidden = useSpoilerWatermark(() => !!group.value?.publishedAt && group.value.publishedAt > Date.now())
 const character = ref<Character | null>(null)
 const sourceCard = ref<Card | null>(null)
 const sourceCardCharacter = ref<Character | null>(null)
@@ -211,21 +212,21 @@ async function loadData() {
 }
 
 const pageTitle = computed(() => {
-  if (group.value) {
+  if (!spoilerHidden.value && group.value) {
     return `衣装「${group.value.name}」 ${getCharaName()} - Uni PJSK Viewer`
   }
   return '衣装详情 - Uni PJSK Viewer'
 })
 
 const pageDescription = computed(() => {
-  if (group.value) {
+  if (!spoilerHidden.value && group.value) {
     return `世界计划（PJSK / Project SEKAI）3D 衣装「${group.value.name}」（${getCharaName()}）的配色一览、获取方式与来源卡片信息。`
   }
   return '查看世界计划（PJSK / Project SEKAI）的 3D 衣装详情。'
 })
 
 const pageImage = computed(() => {
-  if (group.value) {
+  if (!spoilerHidden.value && group.value) {
     return costumeThumbUrl(settingsStore.ASSETS_HOST_GLOBAL, group.value.thumbAssetbundleName)
   }
   return ''
@@ -252,6 +253,8 @@ onMounted(loadData)
     <div v-if="isLoading" class="flex justify-center py-20">
       <span class="loading loading-spinner loading-lg text-primary"></span>
     </div>
+
+    <SpoilerHidden v-else-if="spoilerHidden" text="这件衣装还没有公开。" @back="goBack" />
 
     <template v-else-if="group">
       <!-- 顶部导航 -->

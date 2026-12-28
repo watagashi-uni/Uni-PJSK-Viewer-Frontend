@@ -34,6 +34,7 @@ const loadGlobalSearch = () => import('@/components/GlobalSearch.vue')
 const GlobalSearch = defineAsyncComponent(loadGlobalSearch)
 const Mv3dTermsDialog = defineAsyncComponent(() => import('@/components/Mv3dTermsDialog.vue'))
 const Mv3dGateDialog = defineAsyncComponent(() => import('@/components/Mv3dGateDialog.vue'))
+const SpoilerGateDialog = defineAsyncComponent(() => import('@/components/SpoilerGateDialog.vue'))
 const PlaylistDialog = defineAsyncComponent(() => import('@/components/player/PlaylistDialog.vue'))
 
 const route = useRoute()
@@ -142,6 +143,7 @@ watch(
     <ToastContainer />
     <SpoilerRulesDialog />
     <SpoilerWatermark />
+    <SpoilerGateDialog v-if="settingsStore.spoilerGateOpen" />
     <Mv3dTermsDialog v-if="termsOpen" />
     <Mv3dGateDialog v-if="gateOpen" />
     <GlobalSearch v-if="globalSearch.everOpened.value" />

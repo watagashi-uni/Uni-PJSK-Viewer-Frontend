@@ -45,6 +45,8 @@ import { DIFFICULTY_COLORS, DIFFICULTY_LABELS, difficultyBackground, difficultyS
 import { trackEvent } from '@/utils/analytics'
 import { useCharacterName } from '@/composables/useCharacterName'
 import ZhText from '@/components/ZhText.vue'
+import { useChartCover } from '@/composables/useAccountPicture'
+import SpoilerHidden from '@/components/SpoilerHidden.vue'
 import { useSpoilerWatermark } from '@/composables/useSpoilerWatermark'
 
 interface Music {
@@ -176,7 +178,7 @@ const { sourcesFor } = useMusicVideos()
 const musicId = computed(() => Number(route.params.id))
 const music = ref<Music | null>(null)
 // 显示未公开内容时加剧透水印，判断与剧透过滤使用同一个时间
-useSpoilerWatermark(() => !!music.value && music.value.publishedAt > Date.now())
+const spoilerHidden = useSpoilerWatermark(() => !!music.value && music.value.publishedAt > Date.now())
 const musicCategories = ref<string[]>([])
 const difficulties = ref<MusicDifficulty[]>([])
 const vocals = ref<MusicVocal[]>([])
@@ -839,6 +841,7 @@ function openChartPreview(difficulty: string) {
 }
 
 // ===== 谱面 SVG 预览（前端 sus2img 生成） =====
+const chartCover = useChartCover()
 async function openChartSvgPreview(diff: MusicDifficulty) {
   if (!music.value) return
   trackEvent('chart-preview', { type: 'image', difficulty: diff.musicDifficulty })
@@ -869,7 +872,7 @@ async function openChartSvgPreview(diff: MusicDifficulty) {
       jacket: coverUrl.value ? displayImageUrl(coverUrl.value) : undefined,
       isOfficial: true,
       interactiveJudgment: true,
-    })
+    }, { cover: chartCover })
 
     chartSvgPreviewResult = result
     chartSvgPreviewImageUrl.value = result.url
@@ -1158,21 +1161,21 @@ const hasFurigana = computed(() => {
 const defaultTitle = 'Uni PJSK Viewer'
 
 const pageTitle = computed(() => {
-  if (music.value) {
+  if (!spoilerHidden.value && music.value) {
     return `${music.value.title} - Uni PJSK Viewer`
   }
   return defaultTitle
 })
 
 const pageDescription = computed(() => {
-  if (music.value) {
+  if (!spoilerHidden.value && music.value) {
     return `世界计划（PJSK / Project SEKAI）歌曲「${music.value.title}」。作词：${music.value.lyricist}，作曲：${music.value.composer}。查看该曲目的不同演唱版本试听、谱面预览及相关活动信息。`
   }
   return '查看世界计划（PJSK / Project SEKAI）的歌曲详细数据及试听资源。'
 })
 
 const pageImage = computed(() => {
-  if (music.value) {
+  if (!spoilerHidden.value && music.value) {
     return `${assetsHost.value}/startapp/music/jacket/${music.value.assetbundleName}/${music.value.assetbundleName}.png`
   }
   return ''
@@ -1188,7 +1191,7 @@ useSeoMeta({
 })
 
 const pageKeywords = computed(() => {
-  if (music.value) {
+  if (!spoilerHidden.value && music.value) {
     return `世界计划, PJSK, Project SEKAI, ${music.value.title}, ${music.value.lyricist}, ${music.value.composer}, 试听, 谱面预览, 初音未来`
   }
   return '世界计划, PJSK, Project SEKAI, 歌曲, 试听, 谱面'
@@ -1260,6 +1263,8 @@ const isExpired = computed(() => {
     <div v-if="isLoading" class="flex justify-center py-20">
       <span class="loading loading-spinner loading-lg text-primary"></span>
     </div>
+
+    <SpoilerHidden v-else-if="spoilerHidden" text="这首歌还没有公开。" @back="goBack" />
 
     <!-- 歌曲详情 -->
     <template v-else-if="music">

@@ -14,6 +14,7 @@ import ZhText from '@/components/ZhText.vue'
 import { useCharacterName } from '@/composables/useCharacterName'
 import { useZh } from '@/composables/useZh'
 import StorySummaryPanel from '@/components/StorySummaryPanel.vue'
+import SpoilerHidden from '@/components/SpoilerHidden.vue'
 import { useSpoilerWatermark } from '@/composables/useSpoilerWatermark'
 
 interface Card {
@@ -123,7 +124,7 @@ const zhSkills = useZh('skills')
 const cardId = computed(() => Number(route.params.id))
 const card = ref<Card | null>(null)
 // 显示未公开内容时加剧透水印，判断与剧透过滤使用同一个时间
-useSpoilerWatermark(() => !!card.value && card.value.releaseAt > Date.now())
+const spoilerHidden = useSpoilerWatermark(() => !!card.value && card.value.releaseAt > Date.now())
 const character = ref<Character | null>(null)
 const skill = ref<Skill | null>(null)
 const trainedSkill = ref<Skill | null>(null)
@@ -575,17 +576,17 @@ async function loadData() {
 const defaultTitle = 'Uni PJSK Viewer'
 
 const pageTitle = computed(() => {
-  if (card.value && character.value) {
+  if (!spoilerHidden.value && card.value && character.value) {
     const charName = (character.value.firstName || '') + character.value.givenName
     return `[${card.value.prefix}] ${charName} - Uni PJSK Viewer`
-  } else if (card.value) {
+  } else if (!spoilerHidden.value && card.value) {
     return `[${card.value.prefix}] - Uni PJSK Viewer`
   }
   return defaultTitle
 })
 
 const pageDescription = computed(() => {
-  if (card.value && character.value) {
+  if (!spoilerHidden.value && card.value && character.value) {
     let rarityLabel = card.value.cardRarityType.replace('rarity_', '')
     if (rarityLabel === 'birthday') rarityLabel = '生日限定'
     else rarityLabel = rarityLabel + '星'
@@ -597,7 +598,7 @@ const pageDescription = computed(() => {
 })
 
 const pageImage = computed(() => {
-  if (card.value) {
+  if (!spoilerHidden.value && card.value) {
     return trainedOnly.value ? trainedCoverUrl.value : coverUrl.value
   }
   return ''
@@ -613,7 +614,7 @@ useSeoMeta({
 })
 
 const pageKeywords = computed(() => {
-  if (card.value && character.value) {
+  if (!spoilerHidden.value && card.value && character.value) {
     const charName = (character.value.firstName || '') + character.value.givenName
     return `世界计划, PJSK, Project SEKAI, ${charName}, ${card.value.prefix}, 卡面插画, 属性技能, 初音未来`
   }
@@ -638,6 +639,8 @@ onMounted(loadData)
     <div v-if="isLoading" class="flex justify-center py-20">
       <span class="loading loading-spinner loading-lg text-primary"></span>
     </div>
+
+    <SpoilerHidden v-else-if="spoilerHidden" text="这张卡面还没有公开。" @back="goBack" />
 
     <!-- 卡片详情 -->
     <template v-else-if="card">

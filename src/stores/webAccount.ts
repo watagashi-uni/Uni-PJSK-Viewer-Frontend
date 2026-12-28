@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useLibraryStore } from '@/stores/library'
 import { cleanItems, unsent, writesOf, type SentTimes } from '@/utils/library'
-import { accountLoginUrl, accountRequest, accountSupported, enter, leave, type AccountReply, type Person } from '@/utils/accountApi'
+import { AccountBanned, accountLoginUrl, accountRequest, accountSupported, enter, leave, type AccountReply, type Person } from '@/utils/accountApi'
 
 const PATH = '/api/web/viewer/library'
 const STORAGE_KEY = 'webAccount'
@@ -50,9 +50,21 @@ export const useWebAccountStore = defineStore('webAccount', () => {
   /** They have linked a QQ. */
   const qq = ref(false)
   const spoiler3d = ref(false)
+  const banned = ref(false)
   const busy = ref(false)
   const message = ref('')
   const signedIn = computed(() => status.value === 'in')
+  /**
+   * Signed in with a QQ linked, which some of the site asks for. While the service has not answered or
+   * cannot be reached, somebody known here stays what they were; null: cannot be told.
+   */
+  const verified = computed<boolean | null>(() => {
+    // Nobody can log in on a developer's own machine.
+    if (!supported) return import.meta.env.DEV
+    if (banned.value || status.value === 'out') return false
+    if (signedIn.value) return qq.value
+    return link.value?.id && link.value.qq ? true : null
+  })
   /** Another account than the one this browser was in step with: nothing is sent until they say so. */
   const switchedFrom = computed(() => (signedIn.value && link.value && !isTheirs(link.value) ? link.value.username : null))
   const syncing = computed(() => signedIn.value && !switchedFrom.value && link.value?.sync === true)
@@ -101,6 +113,7 @@ export const useWebAccountStore = defineStore('webAccount', () => {
         : typeof reply.body.message === 'string' && reply.body.message ? reply.body.message : `账号服务暂时不可用（${reply.status}）`)
     }
     status.value = 'in'
+    banned.value = false
     username.value = String(reply.body.username || '')
     spoiler3d.value = reply.body.spoiler_3d === true
     csrf = String(reply.body.csrf_token || '')
@@ -110,6 +123,7 @@ export const useWebAccountStore = defineStore('webAccount', () => {
 
   function signedOut() {
     status.value = 'out'
+    banned.value = false
     username.value = ''
     accountId.value = 0
     qq.value = false
@@ -135,9 +149,10 @@ export const useWebAccountStore = defineStore('webAccount', () => {
     }
     const since = link.value ? (link.value.sync ? link.value.revision : NOTHING_SINCE) : 0
     let reply = await accountRequest(`${PATH}?since=${since}`)
+    if (reply.person) meet(reply.person)
     if (!accept(reply)) return
     // Somebody else signed in meanwhile, or the same person under a new name.
-    if (known && known.username !== username.value) {
+    if (known && !reply.person && known.username !== username.value) {
       const person = await enter()
       if (!person) return signedOut()
       meet(person)
@@ -200,6 +215,7 @@ export const useWebAccountStore = defineStore('webAccount', () => {
         try {
           await exchange(question)
         } catch (error) {
+          banned.value = error instanceof AccountBanned
           if (status.value !== 'in') status.value = 'unreachable'
           message.value = describe(error)
         }
@@ -295,7 +311,7 @@ export const useWebAccountStore = defineStore('webAccount', () => {
   }
 
   return {
-    supported, status, signedIn, username, accountId, qq, spoiler3d, busy, message, link, switchedFrom, syncing, syncedAt,
+    supported, status, signedIn, verified, username, accountId, qq, spoiler3d, busy, message, link, switchedFrom, syncing, syncedAt,
     initialize, ensure, refresh, login, logout, setSync, clearCloud,
   }
 })

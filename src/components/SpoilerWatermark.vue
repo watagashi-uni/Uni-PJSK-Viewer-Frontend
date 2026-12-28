@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
+import { useWebAccountStore } from '@/stores/webAccount'
+import { useAccountPicture } from '@/composables/useAccountPicture'
 import { unreleasedOnScreen } from '@/composables/useSpoilerWatermark'
 import { detectSpoilerLang, SPOILER_WATERMARK } from '@/utils/spoilerLocale'
 
-// 剧透水印：开启剧透后，在会列出未公开内容的列表页，以及正在显示未公开内容的详情页、剧情阅读器上，
-// 铺满整个视口的斜向文字（一张 SVG 平铺背景，不生成大量节点）。
+// 剧透水印：开启剧透后，在正在显示未公开内容的详情页、剧情阅读器上，
+// 铺满整个视口的斜向文字，写明是哪个账号（一张 SVG 平铺背景，不生成大量节点）。
 // 放进浏览器顶层（popover），因此盖在弹窗和全屏播放器之上；不拦截点击。
 const settings = useSettingsStore()
+const account = useWebAccountStore()
 // 只在单独打开的未公开内容页面显示（详情页、未公开的剧情）；首页和各列表页不显示
 const visible = computed(() => settings.showSpoilers && unreleasedOnScreen.value > 0)
 
-const label = SPOILER_WATERMARK[detectSpoilerLang()]
+const title = SPOILER_WATERMARK[detectSpoilerLang()]
 // 截图里带上时间：日期加小时，整点更新
 const stamp = ref('')
 function updateStamp() {
@@ -22,14 +25,25 @@ function updateStamp() {
 updateStamp()
 const timer = setInterval(updateStamp, 60_000)
 
+// 账号服务还没答复时用上次记下的编号
+const uid = computed(() => account.accountId || account.link?.id || 0)
+const line = computed(() => (uid.value ? `UID ${uid.value} · ${stamp.value}` : stamp.value))
+// 账号服务给的图，和文字一起铺。取不到时只有文字，下次显示再取
+const fetchPicture = useAccountPicture()
+const picture = ref<{ id: number; url: string } | null>(null)
+watch([visible, uid], async ([show, id]) => {
+  if (show && id && picture.value?.id !== id) picture.value = await fetchPicture()
+}, { immediate: true })
+
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 const background = computed(() => {
   // 中灰色、低不透明度，浅色和深色主题都能看清又不挡内容
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="220" viewBox="0 0 360 220">`
     + `<g transform="rotate(-24 180 110)" fill="#7f7f8f" fill-opacity="0.17" font-family="system-ui, sans-serif" text-anchor="middle">`
-    + `<text x="180" y="104" font-size="22" font-weight="700">${escape(label)}</text>`
-    + `<text x="180" y="132" font-size="14" font-weight="600">${escape(stamp.value)}</text></g></svg>`
-  return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`
+    + `<text x="180" y="104" font-size="22" font-weight="700">${escape(title)}</text>`
+    + `<text x="180" y="132" font-size="14" font-weight="600">${escape(line.value)}</text></g></svg>`
+  const label = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`
+  return picture.value?.id === uid.value ? `url("${picture.value.url}"), ${label}` : `none, ${label}`
 })
 
 const layer = ref<HTMLElement>()
@@ -92,7 +106,8 @@ onBeforeUnmount(() => {
   border: 0;
   background-color: transparent;
   background-repeat: repeat;
-  background-position: center;
+  background-position: 0 0, center;
+  background-size: clamp(416px, 54vw, 1280px), 360px 220px;
   pointer-events: none;
   user-select: none;
   overflow: hidden;
@@ -100,6 +115,6 @@ onBeforeUnmount(() => {
 /* 不支持 popover 的浏览器：普通固定层，盖在页面和伪全屏播放器之上 */
 .spoiler-watermark.fallback { z-index: 2147483600; }
 @media (max-width: 640px) {
-  .spoiler-watermark { background-size: 270px 165px; }
+  .spoiler-watermark { background-size: 416px, 270px 165px; }
 }
 </style>

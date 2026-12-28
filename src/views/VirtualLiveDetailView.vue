@@ -14,6 +14,7 @@ import ZhText from '@/components/ZhText.vue'
 import { useZh } from '@/composables/useZh'
 import { useCharacterName } from '@/composables/useCharacterName'
 import { useResourceZh } from '@/composables/useResourceZh'
+import SpoilerHidden from '@/components/SpoilerHidden.vue'
 import { useSpoilerWatermark } from '@/composables/useSpoilerWatermark'
 
 interface VirtualLiveSchedule {
@@ -188,7 +189,7 @@ function vliveSubtitle(name: string): string {
 
 const vlive = ref<VirtualLive | null>(null)
 // 显示未公开内容时加剧透水印，判断与剧透过滤使用同一个时间
-useSpoilerWatermark(() => !!vlive.value && vlive.value.startAt > Date.now())
+const spoilerHidden = useSpoilerWatermark(() => !!vlive.value && vlive.value.startAt > Date.now())
 const gameCharacterUnits = ref<GameCharacterUnit[]>([])
 const gameCharacters = ref<GameCharacter[]>([])
 const character3ds = ref<Character3d[]>([])
@@ -486,6 +487,8 @@ function cleanInformation(description: string): string {
     <div v-if="isLoading" class="space-y-4"><div class="skeleton h-20 rounded-xl"></div><div class="skeleton h-64 rounded-xl"></div><div class="grid grid-cols-1 gap-3 lg:grid-cols-3"><div class="skeleton h-48 lg:col-span-2"></div><div class="skeleton h-48"></div></div></div>
     <div v-else-if="loadError" class="alert alert-error">Virtual Live 加载失败：{{ loadError }}</div>
     <div v-else-if="!vlive" class="rounded-xl border border-base-200 bg-base-100 py-20 text-center"><p class="text-xl text-base-content/60">Virtual Live 不存在</p><RouterLink to="/vlives" class="btn btn-primary mt-4">返回列表</RouterLink></div>
+
+    <SpoilerHidden v-else-if="spoilerHidden" text="这场 Virtual Live 还没有开始。" @back="goBack" />
 
     <template v-else>
       <PageHeader :title="zhVirtualLives.label('name', vlive.name)" :description="`${vliveSubtitle(vlive.name)}#${vlive.id} · ${typeMap[vlive.virtualLiveType]?.label || vlive.virtualLiveType} · ${vlive.virtualLivePlatform.toUpperCase()}`">

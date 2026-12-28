@@ -104,8 +104,8 @@ async function handleClearCache() {
 
 function onSpoilerToggle(event: Event) {
   const input = event.target as HTMLInputElement
-  settingsStore.setSpoilers(input.checked)
-  // 需要先同意规则时保持关闭，同意后由设置驱动
+  void settingsStore.setSpoilers(input.checked)
+  // 需要先登录、同意规则时保持关闭，之后由设置驱动
   input.checked = settingsStore.showSpoilers
 }
 
@@ -138,16 +138,17 @@ async function handleClearTranslationCache() {
           <!-- 剧透开关 -->
           <div class="flex items-start gap-4">
             <label class="label cursor-pointer justify-start gap-4 whitespace-normal flex-1 p-0">
-              <!-- 开启前需要同意剧透规则，开关状态始终跟随设置 -->
+              <!-- 开启前需要登录并同意剧透规则，开关状态始终跟随设置 -->
               <input
                 :checked="settingsStore.showSpoilers"
                 type="checkbox"
                 class="toggle toggle-primary shrink-0"
+                :disabled="settingsStore.spoilerChecking"
                 @change="onSpoilerToggle"
               />
               <div>
                 <span class="font-medium text-base-content">显示未来内容</span>
-                <p class="text-sm text-base-content/60">开启后直接显示尚未发布的歌曲、卡片、活动与日程；开启前需要同意剧透规则</p>
+                <p class="text-sm text-base-content/60">开启后直接显示尚未发布的歌曲、卡片、活动与日程；需要登录 UniPJSK 账号并绑定 QQ，再同意剧透规则</p>
               </div>
             </label>
             <button type="button" class="btn btn-link btn-xs shrink-0 px-0" @click="settingsStore.openSpoilerRules()">查看规则</button>

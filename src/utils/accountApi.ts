@@ -19,6 +19,8 @@ export function accountLoginUrl(returnTo = location.href, qq = false): string {
 export interface AccountReply {
     status: number
     body: Record<string, unknown>
+    /** Who they turned out to be, when the login had to be renewed for this. */
+    person?: Person
 }
 
 interface RequestOptions { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown; csrf?: string; timeout?: number }
@@ -52,9 +54,11 @@ export interface Person {
     qq: boolean
 }
 
+export class AccountBanned extends Error {}
+
 function refused(reply: AccountReply): Error {
-    return new Error(reply.body.error === 'account_banned' ? '这个账号已被封禁，可以到账号网站申诉'
-        : typeof reply.body.message === 'string' && reply.body.message ? reply.body.message : `账号服务暂时不可用（${reply.status}）`)
+    if (reply.body.error === 'account_banned') return new AccountBanned('这个账号已被封禁，可以到账号网站申诉')
+    return new Error(typeof reply.body.message === 'string' && reply.body.message ? reply.body.message : `账号服务暂时不可用（${reply.status}）`)
 }
 
 async function trade(): Promise<Person | null> {
@@ -85,6 +89,17 @@ export async function leave(csrf: string): Promise<void> {
 /** Throws only when the account cannot be reached or is refused. */
 export async function accountRequest(path: string, options: RequestOptions = {}): Promise<AccountReply> {
     const reply = await request(`${ACCOUNT_ORIGIN}${path}`, options)
-    if (reply.status !== 401 || (options.method ?? 'GET') !== 'GET' || !await enter()) return reply
-    return request(`${ACCOUNT_ORIGIN}${path}`, options)
+    if (reply.body.error === 'account_banned') throw refused(reply)
+    if (reply.status !== 401 || (options.method ?? 'GET') !== 'GET') return reply
+    const person = await enter()
+    return person ? { ...await request(`${ACCOUNT_ORIGIN}${path}`, options), person } : reply
+}
+
+/** The picture that goes with the account on pages not to be passed on. Null: nobody is signed in. */
+export async function accountPicture(): Promise<{ id: number; url: string } | null> {
+    const reply = await request(`${SERVICE_ORIGIN}/api/stamp`)
+    if (reply.status === 401) return null
+    if (reply.status !== 200) throw refused(reply)
+    const url = String(reply.body.picture || '')
+    return /^data:image\/png;base64,[\w+/=]+$/.test(url) ? { id: Number(reply.body.id) || 0, url } : null
 }

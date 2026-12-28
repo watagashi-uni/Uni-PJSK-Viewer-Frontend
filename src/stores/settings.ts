@@ -3,6 +3,7 @@ import { applyThemeToDocument } from '@/utils/themes'
 import { computed, ref, watch } from 'vue'
 import { DEFAULT_CN_ASSETS_HOST, getVersion, isCnAssetsEnabled, normalizeCnAssetsHost } from '@/api/version'
 import { detectIsChina } from '@/utils/location'
+import { useWebAccountStore } from '@/stores/webAccount'
 
 export type AssetsSource = 'cn' | 'global'
 /** 剧透规则版本：修改规则后加一，所有人都要重新同意 */
@@ -17,6 +18,8 @@ function readSpoilerConsent(): SpoilerConsent | null {
         return null
     }
 }
+/** 去登录期间记着是来开剧透的，回来后接着开 */
+const SPOILER_RETURN_KEY = 'spoilerReturn'
 /** 资料译名显示方式：不显示 / 日文为主附中文 / 中文为主附日文 */
 export type TranslationMode = 'off' | 'both' | 'zh-first'
 const TRANSLATION_MODES: readonly TranslationMode[] = ['off', 'both', 'zh-first']
@@ -43,9 +46,17 @@ export const useSettingsStore = defineStore('settings', () => {
     const ASSETS_HOST_GLOBAL = 'https://assets.unipjsk.com'
 
     // 状态
-    const showSpoilers = ref(false)
+    const account = useWebAccountStore()
+    // 用户想不想看剧透；能不能看还要看账号，页面一律用 showSpoilers
+    const wantsSpoilers = ref(false)
     // 剧透需要先同意规则：同意记录只存在本机
     const spoilerConsent = ref<SpoilerConsent | null>(null)
+    const showSpoilers = computed(() => wantsSpoilers.value && account.verified === true && spoilerConsent.value?.rulesVersion === SPOILER_RULES_VERSION)
+    /** 没登录或没绑定 QQ 时想开剧透 */
+    const spoilerGateOpen = ref(false)
+    /** 正在问账号服务能不能开 */
+    const spoilerChecking = ref(false)
+    let resumeSpoilers = false
     const spoilerRulesOpen = ref(false)
     /** 打开规则弹窗的原因：开启剧透需要确认，或只是查看 */
     const spoilerRulesMode = ref<'enable' | 'view'>('enable')
@@ -128,15 +139,19 @@ export const useSettingsStore = defineStore('settings', () => {
         const saved = localStorage.getItem('settings_showSpoilers')
         spoilerConsent.value = readSpoilerConsent()
         if (saved !== null) {
-            showSpoilers.value = saved === '1'
+            wantsSpoilers.value = saved === '1'
         }
-        if (showSpoilers.value && !spoilerConsent.value) {
-            showSpoilers.value = false
+        if (wantsSpoilers.value && !spoilerConsent.value) {
+            wantsSpoilers.value = false
             try { localStorage.setItem('settings_showSpoilers', '0') } catch { /* 存储不可用 */ }
             spoilerResetNotice.value = true
         }
 
         localStorage.removeItem('settings_maskSpoilers')
+        try {
+            resumeSpoilers = sessionStorage.getItem(SPOILER_RETURN_KEY) !== null
+            sessionStorage.removeItem(SPOILER_RETURN_KEY)
+        } catch { /* 回来后再点一次 */ }
 
         const savedTheme = localStorage.getItem('settings_theme')
         if (savedTheme) {
@@ -200,14 +215,25 @@ export const useSettingsStore = defineStore('settings', () => {
         })
     }
 
-    // 切换剧透显示：开启前没有同意当前版本的规则时，先弹出规则
-    function setSpoilers(value: boolean): void {
+    // 切换剧透显示：开启前要登录并绑定 QQ，再同意当前版本的规则
+    async function setSpoilers(value: boolean): Promise<void> {
         if (!value) {
-            showSpoilers.value = false
+            wantsSpoilers.value = false
             return
         }
+        if (account.verified !== true) {
+            if (spoilerChecking.value) return
+            spoilerChecking.value = true
+            try {
+                await account.refresh(true)
+            } finally {
+                spoilerChecking.value = false
+            }
+        }
+        spoilerGateOpen.value = account.verified !== true
+        if (spoilerGateOpen.value) return
         if (spoilerConsent.value?.rulesVersion === SPOILER_RULES_VERSION) {
-            showSpoilers.value = true
+            wantsSpoilers.value = true
             return
         }
         spoilerRulesMode.value = 'enable'
@@ -215,7 +241,16 @@ export const useSettingsStore = defineStore('settings', () => {
     }
 
     function toggleSpoilers(): void {
-        setSpoilers(!showSpoilers.value)
+        void setSpoilers(!showSpoilers.value)
+    }
+
+    function goThroughSpoilerGate(): void {
+        try { sessionStorage.setItem(SPOILER_RETURN_KEY, '1') } catch { /* 回来后再点一次 */ }
+        account.login(true)
+    }
+
+    function closeSpoilerGate(): void {
+        spoilerGateOpen.value = false
     }
 
     function openSpoilerRules(): void {
@@ -228,7 +263,7 @@ export const useSettingsStore = defineStore('settings', () => {
         try { localStorage.setItem('settings_spoilerConsent', JSON.stringify(spoilerConsent.value)) } catch { /* 存储不可用 */ }
         spoilerRulesOpen.value = false
         spoilerResetNotice.value = false
-        showSpoilers.value = true
+        wantsSpoilers.value = true
     }
 
     function closeSpoilerRules(): void {
@@ -236,15 +271,19 @@ export const useSettingsStore = defineStore('settings', () => {
     }
 
     // 监听变化并保存到 localStorage
-    watch(showSpoilers, (value) => {
-        // 任何地方直接改成开启，只要没有同意记录都撤回
-        if (value && spoilerConsent.value?.rulesVersion !== SPOILER_RULES_VERSION) {
-            showSpoilers.value = false
-            spoilerRulesMode.value = 'enable'
-            spoilerRulesOpen.value = true
+    watch(wantsSpoilers, (value) => {
+        try { localStorage.setItem('settings_showSpoilers', value ? '1' : '0') } catch { /* 存储不可用 */ }
+    })
+
+    // 之前开着的：登录并绑定了 QQ 就保持，确定不是就悄悄关掉；还不知道就问一次，连不上时先不动
+    watch(() => [wantsSpoilers.value, account.verified] as const, ([wanted, verified]) => {
+        if (verified === null) {
+            if (wanted) account.ensure()
             return
         }
-        try { localStorage.setItem('settings_showSpoilers', value ? '1' : '0') } catch { /* 存储不可用 */ }
+        if (!verified) wantsSpoilers.value = false
+        else if (resumeSpoilers) void setSpoilers(true)
+        resumeSpoilers = false
     })
 
     watch(theme, (value) => {
@@ -289,6 +328,10 @@ export const useSettingsStore = defineStore('settings', () => {
         initialize,
         toggleSpoilers,
         setSpoilers,
+        spoilerGateOpen,
+        spoilerChecking,
+        goThroughSpoilerGate,
+        closeSpoilerGate,
         spoilerConsent,
         spoilerRulesOpen,
         spoilerRulesMode,

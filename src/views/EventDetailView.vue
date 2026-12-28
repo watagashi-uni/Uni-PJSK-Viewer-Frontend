@@ -22,6 +22,7 @@ import { getEventBackgroundUrl, getEventBannerUrl, getEventLogoUrl, isTestEvent 
 import ZhText from '@/components/ZhText.vue'
 import { useResourceZh } from '@/composables/useResourceZh'
 import StorySummaryPanel from '@/components/StorySummaryPanel.vue'
+import SpoilerHidden from '@/components/SpoilerHidden.vue'
 import { useSpoilerWatermark } from '@/composables/useSpoilerWatermark'
 
 const route = useRoute()
@@ -178,7 +179,7 @@ interface ExchangeView {
 
 const event = ref<EventData | null>(null)
 // 显示未公开内容时加剧透水印，判断与剧透过滤使用同一个时间
-useSpoilerWatermark(() => !!event.value && event.value.startAt > Date.now())
+const spoilerHidden = useSpoilerWatermark(() => !!event.value && event.value.startAt > Date.now())
 const eventMusics = ref<EventMusic[]>([])
 const eventCards = ref<EventCard[]>([])
 const eventBonuses = ref<EventDeckBonus[]>([])
@@ -696,14 +697,14 @@ async function loadData() {
 const defaultTitle = 'Uni PJSK Viewer'
 
 const pageTitle = computed(() => {
-  if (event.value) {
+  if (!spoilerHidden.value && event.value) {
     return `${event.value.name} - Uni PJSK Viewer`
   }
   return defaultTitle
 })
 
 const pageDescription = computed(() => {
-  if (event.value) {
+  if (!spoilerHidden.value && event.value) {
     const typeLabel = eventTypeMap[event.value.eventType]?.label || event.value.eventType
     return `世界计划(PJSK / Project SEKAI)活动「${event.value.name}」。活动类型：${typeLabel}。查看活动详细信息、当期加成卡牌、活动歌曲及奖励牌子等数据。`
   }
@@ -711,6 +712,7 @@ const pageDescription = computed(() => {
 })
 
 const pageImage = computed(() => {
+  if (spoilerHidden.value) return ''
   const images = availableEventImages.value
   return images.find(img => img.label === 'Banner')?.url ?? images[0]?.url ?? ''
 })
@@ -725,7 +727,7 @@ useSeoMeta({
 })
 
 const pageKeywords = computed(() => {
-  if (event.value) {
+  if (!spoilerHidden.value && event.value) {
     const typeLabel = eventTypeMap[event.value.eventType]?.label || event.value.eventType
     return `世界计划, PJSK, Project SEKAI, ${event.value.name}, ${typeLabel}, 活动详情, 奖励牌子, 初音未来`
   }
@@ -764,6 +766,8 @@ watch(() => route.params.id, loadData)
       <p class="text-xl text-base-content/60">活动不存在</p>
       <RouterLink to="/events" class="btn btn-primary mt-4">返回活动列表</RouterLink>
     </div>
+
+    <SpoilerHidden v-else-if="spoilerHidden" text="这个活动还没有开始。" @back="goBack" />
 
     <!-- 活动详情 -->
     <div v-else class="space-y-6">
