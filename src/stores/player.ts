@@ -40,6 +40,7 @@ interface StoredPosition {
   uid: string
   time: number
   duration: number
+  playing: boolean
 }
 
 /**
@@ -631,15 +632,18 @@ export const usePlayerStore = defineStore('player', () => {
     const track = current.value
     if (!track) return
     try {
-      const stored: StoredPosition = { uid: track.uid, time: currentTime.value, duration: duration.value }
+      const stored: StoredPosition = { uid: track.uid, time: currentTime.value, duration: duration.value, playing: isPlaying.value }
       localStorage.setItem(POSITION_KEY, JSON.stringify(stored))
     } catch {
       // Same as above: resuming just starts the song over.
     }
   }
 
-  /** Bring back the queue of the previous visit, paused where it stopped. Nothing is downloaded until played. */
-  function initialize() {
+  /**
+   * Bring back the queue of the previous visit, paused where it stopped. Nothing is downloaded until played.
+   * `resume`: the page was replaced under a song that was playing, which goes on where the browser allows it.
+   */
+  function initialize(resume = false) {
     try {
       const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as Partial<StoredState> | null
       lyricsSidebarOpen.value = localStorage.getItem(LYRICS_SIDEBAR_KEY) === '1'
@@ -660,6 +664,7 @@ export const usePlayerStore = defineStore('player', () => {
         duration.value = Number.isFinite(length) && length > 0 ? length : 0
         // A song that had finished starts over rather than resuming at its last second.
         currentTime.value = Number.isFinite(time) && time > 0 && (!duration.value || time < duration.value - 1) ? time : 0
+        if (resume && saved.playing === true) play()
       }
     } catch {
       // Corrupt snapshot: start with an empty player.

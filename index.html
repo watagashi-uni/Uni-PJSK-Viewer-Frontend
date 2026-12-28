@@ -39,9 +39,11 @@
       // right after a deployment the host can answer a file that has not spread
       // yet with the HTML page, and the browser keeps that answer for hours, so
       // the file is fetched again past the cache before reloading. Only when
-      // that did not help is the manual reload button shown.
+      // that did not help is the manual reload button shown. Once the app has
+      // started, src/utils/startupRecovery.ts deals with files that fail to load.
       const app = document.getElementById('app')
       const retryKey = 'pwa_asset_reload_attempted'
+      let started = false
       let rendered = false
       let retrying = false
 
@@ -93,8 +95,12 @@
       }
 
       const timeout = window.setTimeout(renderFallback, 15_000)
-      window.__markPwaAppStarted = () => window.clearTimeout(timeout)
+      window.__markPwaAppStarted = () => {
+        started = true
+        window.clearTimeout(timeout)
+      }
       window.addEventListener('error', (event) => {
+        if (started) return
         const target = event.target
         if (
           (target instanceof HTMLScriptElement && target.type === 'module')

@@ -2,6 +2,8 @@
 // instance works. Reports go straight to `/api/send` with sendBeacon; no remote script is loaded.
 // Every entry point swallows its own errors: a stats outage must never affect browsing.
 
+import { reloadedForUpdate } from '@/pwa'
+
 const START_TIMEOUT_MS = 5000
 
 export type EventData = Record<string, string | number | boolean | undefined>
@@ -23,7 +25,8 @@ const config = readConfig()
 
 let ready = false
 let pendingPath: string | null = null
-let lastPath: string | null = null
+/** A reload for a site update shows the page that was already counted. */
+let lastPath: string | null = reloadedForUpdate ? location.pathname : null
 let referrerSent = false
 
 function shouldTrack() {

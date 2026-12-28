@@ -27,6 +27,7 @@ import PlayerLyricsSidebar from '@/components/player/PlayerLyricsSidebar.vue'
 import { usePlayerStore } from '@/stores/player'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import { frontendVersion } from '@/data/changelog'
+import { loadedForUpdate, setUpdateGuard } from '@/pwa'
 
 // 搜索面板的代码不进首屏包；空闲时预取，第一次按快捷键就能立刻输入。
 // 这里只是组件代码，搜索用的数据仍然等到面板打开才加载
@@ -56,6 +57,12 @@ const { onDialogClose: onOAuthConfirmClose } = useModalDialog(
   () => accountStore.cancelOAuth(),
 )
 
+// 网站更新时：放着歌就不整页跳转；歌已载入（暂停也算，锁屏上还能继续放）或是弹出页时不在后台刷新
+setUpdateGuard(
+  () => playerStore.isPlaying,
+  () => playerStore.isPlaying || playerStore.isLoaded || route.meta.fullscreen === true,
+)
+
 const currentYear = new Date().getFullYear()
 
 const isFullscreen = computed(() => route.meta.fullscreen === true)
@@ -72,8 +79,9 @@ onMounted(async () => {
   bindPreferences()
   webAccountStore.initialize()
   globalSearch.installHotkeys()
-  // Restores the queue of the last visit (paused); reads local storage only.
-  playerStore.initialize()
+  // Restores the queue of the last visit (paused); reads local storage only. Goes on playing
+  // when the page had to be loaded again for an update in the middle of a song.
+  playerStore.initialize(loadedForUpdate)
   oauthStore.initialize()
   await accountStore.initialize()
   accountSyncStore.initialize()

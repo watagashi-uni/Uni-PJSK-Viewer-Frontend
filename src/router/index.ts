@@ -37,10 +37,15 @@ const SCROLL_RESTORE_TIMEOUT_MS = 2000
 
 function waitForScrollableHeight(top: number): Promise<void> {
     return new Promise((resolve) => {
-        const startedAt = performance.now()
+        let waited = 0
+        let last = performance.now()
         const check = () => {
+            // 在后台不画帧（更新可能在后台刷新页面）：那段时间不算，回来后仍等内容出来
+            const now = performance.now()
+            waited += Math.min(now - last, 100)
+            last = now
             const maxScroll = document.documentElement.scrollHeight - window.innerHeight
-            if (maxScroll >= top || performance.now() - startedAt > SCROLL_RESTORE_TIMEOUT_MS) {
+            if (maxScroll >= top || waited > SCROLL_RESTORE_TIMEOUT_MS) {
                 resolve()
             } else {
                 requestAnimationFrame(check)

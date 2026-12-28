@@ -1,73 +1,26 @@
 /* global clients */
-// Updates are forced and do not wait for the user: workbox skips waiting and
-// claims clients, then every open window moves to the new build. Pages that
-// acknowledge the message take care of it themselves (src/pwa.ts loads the
-// next page the visitor opens in full); older pages never answer, so they are
-// navigated directly.
-const reloadMessage = 'PWA_RELOAD';
-const reloadAckMessage = 'PWA_RELOAD_ACK';
-const reloadAckTimeoutMs = 3000;
-const pendingReloadAcks = new Map();
+// A new worker takes over at once (workbox skips waiting and claims clients) and
+// tells every open page, which finds out whether it runs an older build and
+// moves over when that interrupts nothing (src/pwa.ts). It never reloads a page
+// itself: one that is slow to answer may be playing music or rendering.
+const updatedMessage = 'PWA_RELOAD';
 
-// Whether this worker replaces an older one is decided at install time but
-// needed at activation; the browser may stop the worker in between, so the
-// flag lives in Cache Storage rather than in memory. A first-ever install has
-// no active worker and must not reload the page.
-const updateStateCache = 'pwa-update-state-v1';
-const replacingMarker = '/__pwa_replacing_previous_worker__';
-// Left behind by the removed one-time lifecycle migration, and by the costume
-// 3D preview when it still used exported models.
-const obsoleteCaches = ['pwa-lifecycle-migration-v1', 'pjsk-3d-catalog', 'pjsk-3d-assets'];
-
-self.addEventListener('install', function (e) {
-    if (!self.registration.active) {
-        return;
-    }
-    e.waitUntil(caches.open(updateStateCache).then(function (cache) {
-        return cache.put(replacingMarker, new Response('1'));
-    }));
-});
-
-self.addEventListener('message', function (e) {
-    if (e.data && e.data.type === reloadAckMessage && e.source && 'id' in e.source) {
-        const acknowledge = pendingReloadAcks.get(e.source.id);
-        if (acknowledge) acknowledge();
-    }
-});
-
-async function reloadOpenPages() {
-    const windowClients = await clients.matchAll({ type: 'window' });
-    await Promise.all(windowClients.map(async function (client) {
-        const acknowledged = new Promise(function (resolve) {
-            pendingReloadAcks.set(client.id, function () { resolve(true); });
-            setTimeout(function () { resolve(false); }, reloadAckTimeoutMs);
-        });
-        client.postMessage({ type: reloadMessage });
-        const handled = await acknowledged;
-        pendingReloadAcks.delete(client.id);
-        if (!handled && 'navigate' in client) {
-            await client.navigate(client.url).catch(function () {
-                return null;
-            });
-        }
-    }));
-}
-
-async function takeReplacingMarker() {
-    const cache = await caches.open(updateStateCache);
-    return cache.delete(replacingMarker);
-}
+// Left behind by the removed one-time lifecycle migration, by the costume 3D
+// preview when it still used exported models, and by workers that did reload
+// the open pages.
+const obsoleteCaches = ['pwa-lifecycle-migration-v1', 'pjsk-3d-catalog', 'pjsk-3d-assets', 'pwa-update-state-v1'];
 
 self.addEventListener('activate', function (e) {
     e.waitUntil(Promise.all(obsoleteCaches.map(function (name) {
         return caches.delete(name);
     })));
-    // Not inside waitUntil: a page navigated here would wait for activation.
-    void takeReplacingMarker().then(function (replacing) {
-        return replacing ? clients.claim().then(reloadOpenPages) : null;
-    }).catch(function () {
-        return null;
-    });
+    e.waitUntil(clients.claim().then(function () {
+        return clients.matchAll({ type: 'window' });
+    }).then(function (pages) {
+        pages.forEach(function (page) {
+            page.postMessage({ type: updatedMessage });
+        });
+    }));
 });
 
 self.addEventListener('push', function (e) {

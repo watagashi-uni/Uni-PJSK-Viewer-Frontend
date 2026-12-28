@@ -1,9 +1,8 @@
 import { checkForNewBuild } from '@/pwa'
 
 // A chunk that fails to load almost always belongs to a build that has been
-// replaced on the server, e.g. in a tab left open across a deployment (in-app
-// navigation never makes the browser check for a new service worker). Finding
-// the new build is enough: the forced update flow then reloads the page.
+// replaced on the server, in a tab left open across the deployment that has not
+// noticed yet, or that plays music and so did not move over (src/pwa.ts).
 const RELOAD_ATTEMPT_KEY = 'pwa_asset_reload_attempted'
 const UPDATE_TIMEOUT_MS = 15_000
 const ASSET_ERROR_PATTERN = /(?:failed to fetch dynamically imported module|error loading dynamically imported module|unable to preload css|loading (?:css )?chunk|importing a module script failed|expected a javascript(?:-wasm)? module script|mime type)/i
@@ -120,7 +119,7 @@ async function recoverFromAssetLoadFailure(reason: unknown) {
   }
 
   if (await checkForNewBuild()) {
-    // The new worker reloads this page; only step in if that never happens.
+    // The page is on its way to the new build; only step in if it never leaves.
     window.setTimeout(() => {
       renderLoadFailure('新版本未能自动启用。请关闭本站所有标签页后重新打开。')
     }, UPDATE_TIMEOUT_MS)
