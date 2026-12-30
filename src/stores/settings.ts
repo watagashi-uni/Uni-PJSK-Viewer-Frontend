@@ -2,10 +2,12 @@ import { defineStore } from 'pinia'
 import { applyThemeToDocument } from '@/utils/themes'
 import { computed, ref, watch } from 'vue'
 import { DEFAULT_CN_ASSETS_HOST, getVersion, isCnAssetsEnabled, normalizeCnAssetsHost } from '@/api/version'
-import { detectIsChina } from '@/utils/location'
+import { setMasterSource } from '@/api/masterClient'
+import { detectRegion, type Region } from '@/utils/location'
 import { useWebAccountStore } from '@/stores/webAccount'
 
-export type AssetsSource = 'cn' | 'global'
+/** 图片、音频等资源和 master、译文、歌词等数据共用这一个源站设置 */
+export type AssetsSource = Region
 /** 剧透规则版本：修改规则后加一，所有人都要重新同意 */
 export const SPOILER_RULES_VERSION = 1
 interface SpoilerConsent { rulesVersion: number; acceptedAt: number }
@@ -187,19 +189,22 @@ export const useSettingsStore = defineStore('settings', () => {
         if (isCrawler) {
             console.log('Crawler detected, forcing global asset host.');
             assetsSource.value = 'global';
+            setMasterSource('global')
         } else {
             const savedSource = readSavedAssetsSource()
             if (savedSource) {
                 assetsSource.value = savedSource
+                setMasterSource(savedSource)
             } else {
                 assetsSource.value = 'global'
-                // 失败时 detectIsChina 返回 false，等价于原先 catch 分支写入海外源
-                void detectIsChina().then((isChina) => {
-                    if (readSavedAssetsSource()) {
+                // 判断失败时这次先用海外源，不保存，下次打开再判断
+                void detectRegion().then((region) => {
+                    if (!region || readSavedAssetsSource()) {
                         return
                     }
 
-                    assetsSource.value = isChina ? 'cn' : 'global'
+                    assetsSource.value = region
+                    setMasterSource(region)
                     localStorage.setItem('settings_assetsSource', assetsSource.value)
                 })
             }
@@ -308,6 +313,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
     watch(assetsSource, (value) => {
         localStorage.setItem('settings_assetsSource', value)
+        setMasterSource(value)
     })
 
     return {

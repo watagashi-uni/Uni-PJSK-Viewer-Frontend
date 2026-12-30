@@ -1,9 +1,7 @@
-import { masterApiBaseUrl } from './masterClient'
+import { fetchMasterJson } from './masterClient'
 
 // 游戏内公告（お知らせ）的双语副本。index.json 每分钟随官方列表更新；
 // 正文文件按内容哈希命名，同一个文件名的内容永远不变。
-
-export const informationBaseUrl = `${masterApiBaseUrl}/information`
 
 export type InformationTag = 'information' | 'event' | 'gacha' | 'music' | 'campaign' | 'bug' | 'update' | string
 
@@ -53,12 +51,6 @@ export interface InformationPage {
   source: string
 }
 
-async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init)
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json() as Promise<T>
-}
-
 let indexCache: { at: number; data: InformationIndex } | null = null
 let indexRequest: Promise<InformationIndex> | null = null
 const INDEX_REUSE_MS = 15_000
@@ -66,7 +58,7 @@ const INDEX_REUSE_MS = 15_000
 /** 公告列表；15 秒内重复调用直接用上次的结果 */
 export function loadInformationIndex(force = false): Promise<InformationIndex> {
   if (!force && indexCache && Date.now() - indexCache.at < INDEX_REUSE_MS) return Promise.resolve(indexCache.data)
-  indexRequest ??= getJson<InformationIndex>(`${informationBaseUrl}/index.json`, { cache: 'no-cache' })
+  indexRequest ??= fetchMasterJson<InformationIndex>('/information/index.json', { cache: 'no-cache' })
     .then((data) => {
       indexCache = { at: Date.now(), data }
       return data
@@ -80,7 +72,7 @@ const pageCache = new Map<string, Promise<InformationPage>>()
 export function loadInformationPage(page: string): Promise<InformationPage> {
   let request = pageCache.get(page)
   if (!request) {
-    request = getJson<InformationPage>(`${informationBaseUrl}/${page}`)
+    request = fetchMasterJson<InformationPage>(`/information/${page}`)
     request.catch(() => pageCache.delete(page))
     pageCache.set(page, request)
   }

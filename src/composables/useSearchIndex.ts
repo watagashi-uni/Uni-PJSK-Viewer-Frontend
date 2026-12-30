@@ -1,6 +1,6 @@
 import { displayImageUrl } from '@/utils/derivedAssets'
 import { reactive, shallowReactive, toRaw, watch } from 'vue'
-import { masterApiBaseUrl } from '@/api/masterClient'
+import { masterUrl } from '@/api/masterClient'
 import { useMusicAliases } from '@/composables/useMusicAliases'
 import { useMasterStore } from '@/stores/master'
 import { useSettingsStore } from '@/stores/settings'
@@ -137,7 +137,7 @@ async function loadRows(name: string, fields: string[], heavy: boolean): Promise
       await masterStore.initialize()
       const version = masterStore.version
       if (version) {
-        const url = `${masterApiBaseUrl}/api/master/${encodeURIComponent(version)}/${encodeURIComponent(name)}`
+        const url = await masterUrl(`/api/master/${encodeURIComponent(version)}/${encodeURIComponent(name)}`)
         return await slimInWorker(name, url, fields)
       }
     } catch (error) {

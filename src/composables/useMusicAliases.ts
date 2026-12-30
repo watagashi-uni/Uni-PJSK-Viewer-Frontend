@@ -1,5 +1,5 @@
 import { shallowRef } from 'vue'
-import { masterApiBaseUrl } from '@/api/masterClient'
+import { fetchMasterJson } from '@/api/masterClient'
 import { buildAliasList, type AliasList } from '@/utils/globalSearch'
 
 /**
@@ -17,9 +17,7 @@ let loading = false
 let retryAt = 0
 
 async function load(): Promise<void> {
-  const response = await fetch(`${masterApiBaseUrl}/aliases/musics.json`, { credentials: 'omit' })
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  const data = await response.json() as Record<string, string[]>
+  const data = await fetchMasterJson<Record<string, string[]>>('/aliases/musics.json')
   const built = new Map<number, AliasList>()
   for (const [id, names] of Object.entries(data)) {
     if (Array.isArray(names)) built.set(Number(id), buildAliasList(names))

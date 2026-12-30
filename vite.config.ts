@@ -217,12 +217,12 @@ export default defineConfig({
           },
           {
             // COS version must always use the network; IndexedDB provides offline fallback.
-            urlPattern: /^https:\/\/jp-master\.unipjsk\.com\/api\//i,
+            urlPattern: /^https:\/\/jp-master(?:-r2)?\.unipjsk\.com\/api\//i,
             handler: 'NetworkOnly',
           },
           {
             // 中文译文由页面存进 IndexedDB 并按哈希更新，Service Worker 不再另存一份
-            urlPattern: /^https:\/\/jp-master\.unipjsk\.com\/translations\//i,
+            urlPattern: /^https:\/\/jp-master(?:-r2)?\.unipjsk\.com\/translations\//i,
             handler: 'NetworkOnly',
           },
           {

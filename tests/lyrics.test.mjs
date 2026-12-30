@@ -5,7 +5,12 @@ import ts from 'typescript'
 const compiled = ts.transpileModule(readFileSync(new URL('../src/api/lyrics.ts', import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
 function load(fetcher) {
   const exports = {}
-  new Function('exports', 'require', 'fetch', compiled)(exports, () => ({ masterApiBaseUrl: 'https://example.test', timeoutSignal: () => undefined }), fetcher)
+  const fetchMasterJson = async (path, init) => {
+    const response = await fetcher(`https://example.test${path}`, init)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return response.json()
+  }
+  new Function('exports', 'require', 'fetch', compiled)(exports, () => ({ fetchMasterJson }), fetcher)
   return exports
 }
 test('LRC supports repeated timestamps, simultaneous cues and final duration', () => {

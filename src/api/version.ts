@@ -1,4 +1,4 @@
-import { masterApiClient } from './masterClient'
+import { fetchMasterJson } from './masterClient'
 import { applyApiEndpointFromVersion, type ApiEndpointPayload } from './endpoint'
 
 export interface VersionInfo extends ApiEndpointPayload {
@@ -41,9 +41,9 @@ export function getVersion(): Promise<VersionInfo> {
 
     const promise = (async () => {
         try {
-            const response = await masterApiClient.get<VersionInfo>('/api/version', { params: { t: Date.now() } })
-            applyApiEndpointFromVersion(response.data)
-            return response.data
+            const info = await fetchMasterJson<VersionInfo>(`/api/version?t=${Date.now()}`)
+            applyApiEndpointFromVersion(info)
+            return info
         } finally {
             inflightVersion = null
         }

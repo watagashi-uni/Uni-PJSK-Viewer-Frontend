@@ -294,7 +294,7 @@ async function handleClearTranslationCache() {
           </div>
           <div class="mb-2"></div>
           <p class="text-xs text-base-content/50">
-            国内源：适合大陆地区访问 ｜ 海外源：Cloudflare CDN，适合海外地区访问
+            国内源：适合大陆地区访问 ｜ 海外源：Cloudflare CDN，适合海外地区访问。图片和歌曲、卡面等数据都从这里下载；数据连不上时会自动换到另一个源。
           </p>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { ref, shallowRef, watch } from 'vue'
-import { masterApiBaseUrl } from '@/api/masterClient'
+import { fetchMasterJson } from '@/api/masterClient'
 import { parseDetail, parseLevels, parseRatings, type ChartDetail, type ChartLevels, type ChartRating, type ChartRatings } from '@/utils/chartRating'
 import { DIFFICULTY_ORDER } from '@/utils/difficulty'
 
@@ -15,11 +15,7 @@ let details: Promise<any> | null = null
 const levels = shallowRef<ChartLevels | null>(null)
 let levelsRequest: Promise<void> | null = null
 
-async function fetchJson(name: string): Promise<any> {
-  const response = await fetch(`${masterApiBaseUrl}/chart-rating/${name}.json`, { credentials: 'omit' })
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  return response.json()
-}
+const fetchJson = (name: string) => fetchMasterJson<any>(`/chart-rating/${name}.json`)
 
 /** 可以重复调用；失败后再调用会重试 */
 async function ensure(): Promise<void> {

@@ -1,11 +1,11 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import { masterApiBaseUrl } from './masterClient'
+import { fetchMasterJson } from './masterClient'
 import { getSessionVersionInfo } from './version'
 
 // 简体中文译名数据：version.json 指向按内容哈希命名的表和剧情文件，
 // 哈希不变就一直用本地副本，只有变化的文件才重新下载。
 
-export const zhBaseUrl = `${masterApiBaseUrl}/translations/zh-Hans`
+const ZH_PATH = '/translations/zh-Hans'
 
 /** 字段路径 → 日文原文 → 中文 */
 export type ZhFieldMap = Record<string, Record<string, string>>
@@ -107,12 +107,7 @@ async function dbPut<S extends 'meta' | 'tables' | 'stories' | 'summaries'>(stor
   }
 }
 
-async function fetchJson<T>(path: string): Promise<T> {
-  // Content-Encoding: br 由浏览器解压
-  const response = await fetch(`${zhBaseUrl}/${path}`, { credentials: 'omit' })
-  if (!response.ok) throw new Error(`${response.status} ${path}`)
-  return response.json() as Promise<T>
-}
+const fetchJson = <T>(path: string) => fetchMasterJson<T>(`${ZH_PATH}/${path}`)
 
 // 同一时刻对同一文件只发一次请求
 const inflight = new Map<string, Promise<unknown>>()

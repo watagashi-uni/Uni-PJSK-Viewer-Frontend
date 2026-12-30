@@ -47,7 +47,13 @@ function load(db, files, requests, versionInfo = null) {
   const module = { exports: {} }
   const deps = {
     idb: { openDB: async () => db },
-    './masterClient': { masterApiBaseUrl: 'https://master.example' },
+    './masterClient': {
+      fetchMasterJson: async (path) => {
+        const response = await fetch(`https://master.example${path}`)
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return response.json()
+      },
+    },
     './version': { getSessionVersionInfo: async () => versionInfo },
   }
   new Function('require', 'module', 'exports', compiled)(name => deps[name], module, module.exports)

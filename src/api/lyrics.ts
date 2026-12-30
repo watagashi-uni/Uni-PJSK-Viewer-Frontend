@@ -1,5 +1,4 @@
-import { masterApiBaseUrl } from './masterClient'
-import { timeoutSignal } from '../utils/abortSignal'
+import { fetchMasterJson } from './masterClient'
 
 export interface LyricWord { from: number; to: number; start: number; end: number }
 /** Reading of `text.slice(from, to)`, in the same UTF-16 offsets as the timed units. */
@@ -75,7 +74,6 @@ export interface LyricsPayload extends Omit<SongLyrics, 'lines'> {
   versions?: LyricVersion[]
 }
 interface LyricIndex { v: number; songs: Record<string, string> }
-const base = `${masterApiBaseUrl}/lyrics`
 /** How long the index is trusted before the next song load revalidates it. */
 const INDEX_TTL_MS = 60_000
 let index: { request: Promise<LyricIndex>; at: number } | undefined
@@ -427,11 +425,7 @@ function validRuby(ruby: unknown, text: string): LyricRuby[] | undefined {
   return valid.length ? valid.map(({ from, to, reading }) => ({ from, to, reading })) : undefined
 }
 
-async function fetchJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${base}/${path}`, { credentials: 'omit', cache: path === 'version.json' ? 'no-cache' : 'default', signal: timeoutSignal(15000) })
-  if (!response.ok) throw new Error(`Lyrics: ${response.status}`)
-  return response.json() as Promise<T>
-}
+const fetchJson = <T>(path: string) => fetchMasterJson<T>(`/lyrics/${path}`, { cache: path === 'version.json' ? 'no-cache' : 'default' })
 
 /**
  * Small index (revalidated, see loadIndex), then one immutable content-hashed song resource

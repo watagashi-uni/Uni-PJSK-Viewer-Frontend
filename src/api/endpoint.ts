@@ -1,4 +1,4 @@
-import { masterApiBaseUrl } from './masterClient'
+import { fetchMasterJson } from './masterClient'
 
 export const API_ENDPOINT_KEY = 'apiEndpoint'
 
@@ -97,13 +97,7 @@ export async function ensureApiEndpointReady(): Promise<void> {
 
     endpointPromise = (async () => {
         try {
-            const response = await fetch(buildUrl(masterApiBaseUrl, '/api/version'), { cache: 'no-store' })
-            if (!response.ok) {
-                return
-            }
-
-            const versionInfo = await response.json() as ApiEndpointPayload
-            applyApiEndpointFromVersion(versionInfo)
+            applyApiEndpointFromVersion(await fetchMasterJson<ApiEndpointPayload>('/api/version', { cache: 'no-store' }))
         } catch (error) {
             console.error('Failed to resolve API endpoint from version:', error)
         } finally {
