@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { timeText, type ChartDetail } from '@/utils/chartRating'
 import type { ChartClock } from './ChartScroll.vue'
 
-const props = defineProps<{ detail: ChartDetail; seconds: number; clock?: ChartClock }>()
+const props = defineProps<{ detail: ChartDetail; seconds: number; clock?: ChartClock; selection?: { from: number; to: number } | null }>()
 /** 点曲线：跳到这一秒 */
 const emit = defineEmits<{ seek: [time: number] }>()
 
@@ -39,6 +39,7 @@ const ticks = computed(() => [0, 0.25, 0.5, 0.75, 1].map(share => timeText(props
 <template>
   <div>
     <div class="curve" @pointermove="move" @pointerdown="move" @pointerleave="hover = null" @click="emit('seek', detail.start + shareOf($event) * length)">
+      <span v-if="selection" class="curve__selection" :style="{ left: xOf(selection.from) * 100 + '%', width: (xOf(selection.to) - xOf(selection.from)) * 100 + '%' }"></span>
       <span v-for="w in windows" :key="w.index" class="curve__window" :style="{ left: `${w.left}%`, width: `${w.width}%` }">
         <i>{{ w.index }}</i>
       </span>
@@ -53,10 +54,28 @@ const ticks = computed(() => [0, 0.25, 0.5, 0.75, 1].map(share => timeText(props
       </template>
     </div>
     <div class="curve__axis num"><span v-for="(tick, i) in ticks" :key="i">{{ tick }}</span></div>
+    <div class="mt-1 flex min-h-8 items-center gap-3 text-xs text-base-content/70">
+      <span>选段起点</span>
+      <input
+        type="range" class="range range-primary range-xs min-w-0 flex-1" aria-label="按秒选择难段"
+        :min="0" :max="Math.max(0, seconds - 2)" :value="selection?.from ?? 0" step="1"
+        :aria-valuetext="timeText(selection?.from ?? 0)"
+        @input="emit('seek', Number(($event.target as HTMLInputElement).value))"
+      />
+      <span class="num">{{ timeText(selection?.from ?? 0) }}</span>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.curve__selection {
+  position: absolute;
+  inset-block: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--color-primary) 22%, transparent);
+  border-inline: 1px solid var(--color-primary);
+}
+
 .curve {
   position: relative;
   height: 6rem;

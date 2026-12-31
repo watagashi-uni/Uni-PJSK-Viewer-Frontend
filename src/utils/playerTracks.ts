@@ -33,6 +33,7 @@ export interface PlayerTrackInfo {
   composer: string
   caption: string
   vocalType: string
+  archivePublishedAt?: number
   /** Jacket directory, e.g. jacket_s_050 */
   musicAssetbundle: string
   /** Vocal-specific jacket file inside that directory, when the rendition has its own cover. */
@@ -63,6 +64,7 @@ export interface TrackVocalRow {
   id: number
   musicId: number
   musicVocalType: string
+  archivePublishedAt?: number
   caption: string
   characters: { characterType: string; characterId: number }[]
   assetbundleName: string
@@ -121,6 +123,7 @@ export function buildTrack(music: TrackMusicRow, vocal: TrackVocalRow, sources: 
     composer: music.composer,
     caption: vocal.caption,
     vocalType: vocal.musicVocalType,
+    ...(vocal.archivePublishedAt ? { archivePublishedAt: vocal.archivePublishedAt } : {}),
     musicAssetbundle: music.assetbundleName,
     jacketAssetbundle: sources.assetVariants.find(v => v.musicVocalId === vocal.id && v.musicAssetType === 'jacket')?.assetbundleName,
     vocalAssetbundle: vocal.assetbundleName,

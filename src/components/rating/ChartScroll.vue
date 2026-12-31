@@ -112,7 +112,7 @@ function seek(at: number) {
     media = -1
   }
 }
-defineExpose({ seek })
+defineExpose({ seek, stop })
 
 /** 用鼠标上下拖谱面；手机上留给页面滚动，用下面的滑块 */
 let drag: { y: number; time: number } | null = null

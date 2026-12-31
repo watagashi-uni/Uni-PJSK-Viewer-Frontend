@@ -2,6 +2,8 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { ChevronDown, ListFilter, Play } from 'lucide-vue-next'
 import ChartScroll, { createChartClock, type ChartSource } from './ChartScroll.vue'
+import PracticeLink from './PracticeLink.vue'
+import { curveSection } from '@/utils/practiceLink'
 import LoadCurve from './LoadCurve.vue'
 import SkillRadar, { type RadarCorner } from './SkillRadar.vue'
 import {
@@ -64,6 +66,13 @@ const scroll = useTemplateRef<InstanceType<typeof ChartScroll>>('scroll')
 const preview = useTemplateRef<HTMLElement>('preview')
 const section = ref<{ from: number; to: number; name: string } | null>(null)
 
+function selectAt(at: number) {
+  const range = curveSection(at, props.chart.seconds)
+  if (!range) return
+  section.value = { ...range, name: '手选' }
+  scroll.value?.seek(range.from)
+}
+
 function goTo(from: number, name: string) {
   section.value = { from, to: from + SPAN, name }
   // 从前面一点开始，看得到是怎么接过来的
@@ -117,7 +126,7 @@ const searchLink = (index: number) => {
       <p v-if="detailError" class="mt-2 text-sm text-base-content/60">曲线加载失败，重新打开可以再试一次。</p>
       <div v-else-if="!detail" class="skeleton mt-3 h-24"></div>
       <template v-else>
-        <LoadCurve :detail="detail" :seconds="chart.seconds" :clock="clock" @seek="scroll?.seek($event)" />
+        <LoadCurve :detail="detail" :seconds="chart.seconds" :clock="clock" @seek="selectAt" :selection="section" />
         <ol v-if="detail.windows.length" class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3" aria-label="最难的几段，点开看谱面">
           <li v-for="(w, i) in detail.windows" :key="i">
             <button type="button" class="jump well" :class="{ 'is-active': isAt(w.time, windowName(i)) }" :aria-pressed="isAt(w.time, windowName(i))" @click="goTo(w.time, windowName(i))">
@@ -126,6 +135,8 @@ const searchLink = (index: number) => {
             </button>
           </li>
         </ol>
+        <PracticeLink v-if="source.musicId && section" :music-id="source.musicId" :title="title"
+          :duration="chart.seconds" :difficulty="chart.difficulty" :from="section.from" :to="section.to" @open="scroll?.stop()" />
       </template>
     </section>
 
