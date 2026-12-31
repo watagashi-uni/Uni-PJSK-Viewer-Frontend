@@ -35,7 +35,7 @@ function finishRouteLoading(to: object) {
 
 const SCROLL_RESTORE_TIMEOUT_MS = 2000
 
-function waitForScrollableHeight(top: number): Promise<void> {
+function waitForScrollableHeight(top: number, cards = false): Promise<void> {
     return new Promise((resolve) => {
         let waited = 0
         let last = performance.now()
@@ -45,7 +45,8 @@ function waitForScrollableHeight(top: number): Promise<void> {
             waited += Math.min(now - last, 100)
             last = now
             const maxScroll = document.documentElement.scrollHeight - window.innerHeight
-            if (maxScroll >= top || waited > SCROLL_RESTORE_TIMEOUT_MS) {
+            const ready = cards ? !!document.querySelector('[data-cards-loaded]') : maxScroll >= top
+            if (ready || waited > SCROLL_RESTORE_TIMEOUT_MS) {
                 resolve()
             } else {
                 requestAnimationFrame(check)
@@ -339,7 +340,17 @@ const router = createRouter({
     scrollBehavior(to, from, savedPosition) {
         // 后退/前进：等列表数据渲染出足够高度后再恢复位置，避免被截断回顶部
         if (savedPosition) {
-            return waitForScrollableHeight(savedPosition.top).then(() => savedPosition)
+            const cards = to.path === '/cards' && /^\/cards\/\d+\/?$/.test(from.path) && !!history.state?.cardListTrail
+            return waitForScrollableHeight(savedPosition.top, cards).then(() => {
+                if (!cards || router.currentRoute.value.fullPath !== to.fullPath) return savedPosition
+                const card = document.querySelector<HTMLAnchorElement>('[data-card-return]')
+                if (!card) return savedPosition
+                // The grid may have reflowed while the visitor rotated the phone.
+                const top = Math.max(0, Math.min(Number(card.dataset.cardReturn) || 0,
+                    window.innerHeight - card.offsetHeight))
+                if (document.activeElement === document.body) card.focus({ preventScroll: true })
+                return { el: card, top }
+            })
         }
         // 同一页面内只改筛选（不换页码）时保持当前位置
         if (to.path === from.path && to.query.page === from.query.page) {

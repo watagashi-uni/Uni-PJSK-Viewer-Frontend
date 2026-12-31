@@ -7,6 +7,7 @@ import { useBackToList } from '@/composables/useBackToList'
 import { useMasterStore } from '@/stores/master'
 import { useSettingsStore } from '@/stores/settings'
 import AssetImage from '@/components/AssetImage.vue'
+import CardTrailNav from '@/components/CardTrailNav.vue'
 import SekaiCard from '@/components/SekaiCard.vue'
 import { BookOpen, ChevronLeft, ScrollText, Zap, Link2, Shirt, Calendar, Gift } from 'lucide-vue-next'
 import { isTrainedOnlyCard } from '@/utils/card'
@@ -645,10 +646,11 @@ onMounted(loadData)
     <!-- 卡片详情 -->
     <template v-else-if="card">
       <!-- 顶部导航 -->
-      <div class="mb-4 max-w-4xl mx-auto px-4 lg:px-0 flex justify-between">
+      <div class="mb-4 max-w-4xl mx-auto flex flex-wrap gap-2 items-center justify-between">
         <button type="button" class="back-link" @click="goBack">
           <ChevronLeft class="w-4 h-4" /> 返回卡片列表
         </button>
+        <CardTrailNav :id="card.id" />
       </div>
 
       <div class="card bg-base-100 max-w-4xl mx-auto animate-fade-in-up overflow-hidden">

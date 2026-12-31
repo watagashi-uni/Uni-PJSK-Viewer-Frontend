@@ -13,6 +13,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { RefreshCw, SlidersHorizontal, ChevronDown, FilterX, Image as ImageIcon, Layers3 } from 'lucide-vue-next'
 import PageHeader from '@/components/PageHeader.vue'
 import { useAccountStore } from '@/stores/account'
+import { cardOrigin, newTrailKey, rememberCards } from '@/utils/cardTrail'
 import Pagination from '@/components/Pagination.vue'
 import SekaiCard from '@/components/SekaiCard.vue'
 import AccountSelector from '@/components/AccountSelector.vue'
@@ -296,6 +297,19 @@ const filteredCards = computed(() => {
   return result
 })
 
+const trailKey = newTrailKey()
+const returnKey = history.state?.cardListTrail
+const origin = computed(() => cardOrigin(returnKey, route.fullPath, masterStore.cacheRevision,
+  settingsStore.showSpoilers, selectedUserId.value))
+function rememberOrder(event: MouseEvent, id: number) {
+  if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+  rememberCards(trailKey, filteredCards.value, masterStore.cacheRevision, settingsStore.showSpoilers,
+    filterOwnedOnly.value ? selectedUserId.value : null, {
+      id, path: route.fullPath, top: (event.currentTarget as HTMLElement).getBoundingClientRect().top,
+    })
+  history.replaceState({ ...history.state, cardListTrail: trailKey }, '')
+}
+
 // 当前页的卡片
 const paginatedCards = computed(() => {
   const start = (currentPage.value - 1) * pageSize
@@ -416,7 +430,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="pb-10">
+  <div class="pb-10" :data-cards-loaded="isLoading ? undefined : true">
     <PageHeader title="卡片" description="全部卡面、技能和综合力；绑定账号后可以标出已拥有的卡。" class="mb-5">
       <template #icon><ImageIcon /></template>
       <template #actions>
@@ -561,7 +575,9 @@ onMounted(() => {
       <RouterLink
         v-for="card in paginatedCards"
         :key="card.id"
-        :to="`/cards/${card.id}`"
+        :to="{ path: '/cards/' + card.id, state: { cardTrail: trailKey } }"
+        :data-card-return="origin?.id === card.id ? origin.top : undefined"
+        @click.capture="rememberOrder($event, card.id)"
         class="group animate-fade-in-up"
       >
         <!-- 卡片背景框 -->
