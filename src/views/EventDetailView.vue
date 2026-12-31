@@ -16,9 +16,9 @@ import AssetImage from '@/components/AssetImage.vue'
 import EventImagePlaceholder from '@/components/EventImagePlaceholder.vue'
 import SekaiHonor from '@/components/SekaiHonor.vue'
 import AccountSelector from '@/components/AccountSelector.vue'
-import type { EventData } from '@/types/master'
+import type { CheerfulCarnivalTeam, EventData } from '@/types/master'
 import { cardImageVariant } from '@/utils/card'
-import { getEventBackgroundUrl, getEventBannerUrl, getEventLogoUrl, isTestEvent } from '@/utils/event'
+import { getCheerfulTeamImageUrl, getEventBackgroundUrl, getEventBannerUrl, getEventLogoUrl, isTestEvent } from '@/utils/event'
 import ZhText from '@/components/ZhText.vue'
 import { useResourceZh } from '@/composables/useResourceZh'
 import StorySummaryPanel from '@/components/StorySummaryPanel.vue'
@@ -158,14 +158,6 @@ interface CheerfulCarnivalSummary {
   theme: string
   midtermAnnounce1At?: number
   midtermAnnounce2At?: number
-  assetbundleName: string
-}
-
-interface CheerfulCarnivalTeam {
-  id: number
-  eventId: number
-  seq: number
-  teamName: string
   assetbundleName: string
 }
 
@@ -626,7 +618,7 @@ function eventBadgeIcon(): string {
 
 function cheerfulTeamImage(team: CheerfulCarnivalTeam): string {
   const eventBundle = cheerfulSummary.value?.assetbundleName || event.value?.assetbundleName || ''
-  return `${assetsHost.value}/ondemand/event/${eventBundle}/team_image/${team.assetbundleName}.png`
+  return getCheerfulTeamImageUrl(team, eventBundle, assetsHost.value)
 }
 
 function markCheerfulTeamImageMissing(teamId: number) {

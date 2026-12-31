@@ -1,18 +1,23 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useMasterStore } from '@/stores/master'
+import { useSettingsStore } from '@/stores/settings'
+import AssetImage from '@/components/AssetImage.vue'
+import CheerfulTeamLabel from '@/components/CheerfulTeamLabel.vue'
 import SekaiCard from '@/components/SekaiCard.vue'
 import SekaiProfileHonor from '@/components/SekaiProfileHonor.vue'
 import LazyMount from '@/components/LazyMount.vue'
 import { BarChart3, RefreshCw } from 'lucide-vue-next'
 import PageHeader from '@/components/PageHeader.vue'
 import { request } from '@/utils/request'
-import type { EventData, CardData } from '@/types/master'
+import { getCheerfulTeamImageUrl } from '@/utils/event'
+import type { EventData, CardData, CheerfulCarnivalTeam } from '@/types/master'
 import { useCharacterName } from '@/composables/useCharacterName'
 import ZhText from '@/components/ZhText.vue'
 
 const { characterName } = useCharacterName()
 const masterStore = useMasterStore()
+const settingsStore = useSettingsStore()
 
 interface CharacterData {
   id: number
@@ -41,6 +46,8 @@ const currentEvent = ref<EventData | null>(null)
 const lastUpdate = ref<number>(0)
 const currentTime = ref(Date.now())
 const selectedWorldBloomCharacterId = ref<number | null>(null)
+// 5v5 队伍筛选：null 为全部，0 为未选队伍，其余为队伍 ID
+const selectedTeamId = ref<number | null>(null)
 
 // 数据
 const top100Data = ref<any[]>([])
@@ -50,19 +57,40 @@ const borderChapterData = ref<Record<number, any[]>>({})
 const cardsMap = ref<Record<number, any>>({})
 const charactersMap = ref<Record<number, CharacterData>>({})
 const worldBloomChapters = ref<WorldBloomData[]>([])
+const cheerfulTeams = ref<CheerfulCarnivalTeam[]>([])
 const top100Error = ref('')
 const borderError = ref('')
 let timeTimer: number | undefined
 
 const isWorldBloomEvent = computed(() => currentEvent.value?.eventType === 'world_bloom' && worldBloomChapters.value.length > 0)
 
-const rankingRows = computed(() => {
+const allRankingRows = computed(() => {
   if (!selectedWorldBloomCharacterId.value) {
     return activeTab.value === 'top100' ? top100Data.value : borderData.value
   }
 
   const dataMap = activeTab.value === 'top100' ? top100ChapterData.value : borderChapterData.value
   return dataMap[selectedWorldBloomCharacterId.value] || []
+})
+
+const isCheerfulEvent = computed(() => cheerfulTeams.value.length > 0)
+
+const rankingRows = computed(() => {
+  if (!isCheerfulEvent.value || selectedTeamId.value === null) return allRankingRows.value
+  return allRankingRows.value.filter(row => getTeamId(row) === selectedTeamId.value)
+})
+
+const teamFilters = computed(() => {
+  const counts = new Map<number, number>()
+  allRankingRows.value.forEach(row => {
+    const teamId = getTeamId(row)
+    counts.set(teamId, (counts.get(teamId) || 0) + 1)
+  })
+  return [
+    { id: null, team: null, label: '全部', count: allRankingRows.value.length },
+    ...cheerfulTeams.value.map(team => ({ id: team.id, team, label: team.teamName, count: counts.get(team.id) || 0 })),
+    { id: 0, team: null, label: '未选队伍', count: counts.get(0) || 0 },
+  ]
 })
 
 const currentError = computed(() => activeTab.value === 'top100' ? top100Error.value : borderError.value)
@@ -129,6 +157,16 @@ async function initData() {
       } else {
         worldBloomChapters.value = []
         selectedWorldBloomCharacterId.value = null
+      }
+
+      if (targetEvent.eventType === 'cheerful_carnival') {
+        const teams = await masterStore.getMaster<CheerfulCarnivalTeam>('cheerfulCarnivalTeams')
+        cheerfulTeams.value = teams
+          .filter(team => team.eventId === targetEvent.id)
+          .sort((a, b) => a.seq - b.seq)
+      } else {
+        cheerfulTeams.value = []
+        selectedTeamId.value = null
       }
 
       // 加载首屏数据 (Top 100)
@@ -250,6 +288,21 @@ function getCharacterIcon(characterId: number) {
   return `/img/chr_ts/chr_ts_90_${characterId}_2.png`
 }
 
+// 玩家没选队伍时接口返回空对象
+function getTeamId(row: any): number {
+  return Number(row.userCheerfulCarnival?.cheerfulCarnivalTeamId) || 0
+}
+
+function getTeam(row: any) {
+  const teamId = getTeamId(row)
+  return cheerfulTeams.value.find(team => team.id === teamId)
+}
+
+function getTeamImage(team?: CheerfulCarnivalTeam) {
+  if (!team) return ''
+  return getCheerfulTeamImageUrl(team, currentEvent.value?.assetbundleName || '', settingsStore.assetsHost)
+}
+
 function isChapterOngoing(chapter: WorldBloomData) {
   return currentTime.value >= chapter.chapterStartAt && currentTime.value <= chapter.aggregateAt
 }
@@ -363,6 +416,30 @@ function getHonor(honors: any[], seq: number) {
       </div>
     </div>
 
+    <!-- Cheerful Carnival team filter -->
+    <div v-if="isCheerfulEvent" class="bg-base-100 p-3 rounded-xl border border-base-300">
+      <div class="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="按队伍筛选">
+        <button
+          v-for="filter in teamFilters"
+          :key="filter.id ?? 'all'"
+          type="button"
+          class="btn btn-sm h-auto min-h-12 shrink-0 gap-2 px-3"
+          :class="selectedTeamId === filter.id ? 'btn-primary' : 'btn-ghost'"
+          :aria-pressed="selectedTeamId === filter.id"
+          @click="selectedTeamId = filter.id"
+        >
+          <AssetImage v-if="filter.team" :src="getTeamImage(filter.team)" alt="" class="w-8 h-8 object-contain" />
+          <span class="flex flex-col items-start leading-tight">
+            <span>
+              <ZhText v-if="filter.team" :text="filter.label" table="cheerfulCarnivalTeams" path="teamName" layout="inline" />
+              <template v-else>{{ filter.label }}</template>
+            </span>
+            <span class="text-[10px] font-normal opacity-80">{{ filter.count }} 人</span>
+          </span>
+        </button>
+      </div>
+    </div>
+
     <!-- Unified Table View -->
     <div class="bg-base-100 rounded-xl overflow-hidden min-h-[300px] border border-base-300">
       <!-- Init Error State -->
@@ -383,7 +460,7 @@ function getHonor(honors: any[], seq: number) {
       
       <!-- Empty State -->
       <div v-else-if="rankingRows.length === 0" class="p-8 text-center text-base-content/60">
-        暂无数据
+        {{ allRankingRows.length ? '没有符合条件的玩家' : '暂无数据' }}
       </div>
       
       <!-- Mobile List View -->
@@ -413,7 +490,10 @@ function getHonor(honors: any[], seq: number) {
 
             <!-- Name & Honors -->
             <div class="flex-1 min-w-0 flex flex-col gap-1">
-              <div class="font-bold text-sm truncate">{{ row.name }}</div>
+              <div class="flex items-center gap-2">
+                <div class="font-bold text-sm truncate flex-1 min-w-0">{{ row.name }}</div>
+                <CheerfulTeamLabel v-if="isCheerfulEvent" :team="getTeam(row)" :image="getTeamImage(getTeam(row))" compact class="max-w-[50%] shrink-0" />
+              </div>
               
               <!-- Honors (Wrap) -->
               <div class="flex flex-wrap gap-1">
@@ -457,6 +537,7 @@ function getHonor(honors: any[], seq: number) {
             <tr>
               <th class="w-20 text-center">排名</th>
               <th>玩家信息</th>
+              <th v-if="isCheerfulEvent" class="hidden w-48 xl:table-cell">队伍</th>
               <th class="text-right w-32">分数</th>
             </tr>
           </thead>
@@ -477,7 +558,10 @@ function getHonor(honors: any[], seq: number) {
                   
                   <!-- 名字和 Honor -->
                   <div class="flex flex-col gap-1 min-w-0">
-                    <div class="font-bold text-lg truncate">{{ row.name }}</div>
+                    <div class="flex items-center gap-3">
+                      <div class="font-bold text-lg truncate min-w-0">{{ row.name }}</div>
+                      <CheerfulTeamLabel v-if="isCheerfulEvent" :team="getTeam(row)" :image="getTeamImage(getTeam(row))" compact class="shrink-0 xl:hidden" />
+                    </div>
                     <div class="flex items-center gap-1 h-8">
                       <!-- Honor 渲染: 3 个槽位。Seq 1 为 Main (宽), Seq 2/3 为 Sub (窄) -->
                       <template v-for="i in 3" :key="i">
@@ -510,6 +594,9 @@ function getHonor(honors: any[], seq: number) {
                     </div>
                   </div>
                 </div>
+              </td>
+              <td v-if="isCheerfulEvent" class="hidden xl:table-cell">
+                <CheerfulTeamLabel :team="getTeam(row)" :image="getTeamImage(getTeam(row))" />
               </td>
               <td class="text-right font-mono text-xl whitespace-nowrap text-primary">
                 {{ formatScore(row.score) }} P

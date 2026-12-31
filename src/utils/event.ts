@@ -1,4 +1,4 @@
-import type { EventData } from '@/types/master'
+import type { CheerfulCarnivalTeam, EventData } from '@/types/master'
 import { displayImageUrl } from '@/utils/derivedAssets'
 
 type EventAssets = Pick<EventData, 'eventType' | 'assetbundleName'>
@@ -18,6 +18,15 @@ export function getEventLogoUrl(event: Pick<EventData, 'assetbundleName'>, asset
 export function getEventBackgroundUrl(event: Pick<EventData, 'assetbundleName'>, assetsHost: string): string {
   if (!event.assetbundleName) return ''
   return displayImageUrl(`${assetsHost}/ondemand/event/${event.assetbundleName}/screen/bg.png`)
+}
+
+export function getCheerfulTeamImageUrl(
+  team: Pick<CheerfulCarnivalTeam, 'assetbundleName'>,
+  eventBundle: string,
+  assetsHost: string,
+): string {
+  if (!eventBundle || !team.assetbundleName) return ''
+  return `${assetsHost}/ondemand/event/${eventBundle}/team_image/${team.assetbundleName}.png`
 }
 
 export function getEventBannerUrl(event: EventAssets, assetsHost: string): string {

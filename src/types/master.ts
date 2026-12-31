@@ -23,6 +23,14 @@ export interface EventData {
     }[]
 }
 
+export interface CheerfulCarnivalTeam {
+    id: number
+    eventId: number
+    seq: number
+    teamName: string
+    assetbundleName: string
+}
+
 export interface MusicData {
     id: number
     title: string
