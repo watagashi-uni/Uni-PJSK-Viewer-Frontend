@@ -127,7 +127,7 @@ export type Mv3dMessage =
   | { from: '3dmv'; type: 'login' }
   | { from: '3dmv'; type: 'progress'; id: number; stage: 'download' | 'assemble' | 'shaders'; done: number; total: number }
   | {
-    from: '3dmv'; type: 'loaded'; id: number; duration: number; quality: Mv3dQuality; extraBytes: number
+    from: '3dmv'; type: 'loaded'; startup?: unknown; id: number; duration: number; quality: Mv3dQuality; extraBytes: number
     /** The song's own performers; the places nobody else could take; the performers who could not be given their outfit. */
     cast?: OutfitRole[]; unfilled?: OutfitRole[]; undressed?: OutfitRole[]
     /** Who can be followed or left alone on stage: none where the performers take turns. */
@@ -136,8 +136,8 @@ export type Mv3dMessage =
     another?: boolean
   }
   /** Once a second, when asked for. */
-  | { from: '3dmv'; type: 'stats'; fps: number }
-  | { from: '3dmv'; type: 'error'; id: number | null; message: string }
+  | { from: '3dmv'; type: 'stats'; id?: number; startup?: unknown; fps: number }
+  | { from: '3dmv'; type: 'error'; startup?: unknown; id: number | null; message: string }
 
 export function megabytes(bytes: number): string {
   const value = bytes / 1e6

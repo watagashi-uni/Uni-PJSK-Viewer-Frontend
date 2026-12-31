@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D MV 画面设置 · 本地测试</title>
+<div id="app" style="margin:24px auto;width:min(980px,96%);"></div>
+<script type="module">
+import { createApp,h } from 'vue'
+import { createPinia } from 'pinia'
+import { createHead } from '@unhead/vue/client'
+import router from '../../src/router'
+import { useLibraryStore } from '../../src/stores/library'
+import { useMasterStore } from '../../src/stores/master'
+import { useMv3dSettings } from '../../src/composables/useMv3d'
+import Mv3dPlayer from '../../src/components/player/Mv3dPlayer.vue'
+import '../../src/style.css'
+const pinia=createPinia()
+useMasterStore(pinia).getMaster=async()=>[]
+useLibraryStore(pinia).put('mv3d-cast',{'7':{'98:fixture':'99:fixture'}})
+const settings=useMv3dSettings()
+Object.assign(settings,{height:1440,lyrics:false,fps:true})
+window.heightSetting=()=>settings.height
+const track={musicId:7,vocalId:9,title:'测试片段',composer:'',caption:'',vocalType:'',musicAssetbundle:'fixture',
+  vocalAssetbundle:'test',trimStart:3.5,singers:[]}
+createApp({render:()=>h(Mv3dPlayer,{track,active:false})}).use(pinia).use(createHead()).use(router).mount('#app')
+</script></html>

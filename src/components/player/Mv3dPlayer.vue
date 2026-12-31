@@ -11,6 +11,7 @@ import { SUBTITLE_EXTRAS, SUBTITLE_SIZES, useMvSettings } from '@/composables/us
 import { useRoleName } from '@/composables/useRoleName'
 import { useWornOutfits } from '@/composables/useWornOutfits'
 import { useVocalLyrics } from '@/composables/useVocalLyrics'
+import { readMvTiming } from '@/utils/mv3dTiming'
 import { useLibraryStore } from '@/stores/library'
 import { usePlayerStore } from '@/stores/player'
 import { useWebAccountStore } from '@/stores/webAccount'
@@ -46,6 +47,10 @@ const account = useWebAccountStore()
 const terms = useMv3dTerms()
 const { chosen } = useWornOutfits()
 const settings = useMv3dSettings()
+const temporaryLow = ref(false)
+const renderHeight = computed(() => temporaryLow.value ? 720 : settings.height)
+const startup = shallowRef<ReturnType<typeof readMvTiming>>(null)
+const lastStage = ref('资源准备')
 const HIDE_CHROME_MS = 2800
 /** While playing the player hears from the page this often; in between it runs on by itself. */
 const SYNC_MS = 200
@@ -95,6 +100,24 @@ watch(() => player.currentTime, () => { if (!playing.value) sync() })
 
 const phase = ref<'loading' | 'ready' | 'login' | 'error'>('loading')
 const progress = ref('正在准备…')
+// A slow frame can still recover. Offer a way out without cancelling a large
+// download, changing playback or treating elapsed time as a failed load.
+type WaitStage = 'connection' | 'resources' | 'drawing'
+const delayed = ref<WaitStage | null>(null)
+let waitTimer: ReturnType<typeof setTimeout> | undefined
+let drawn = false
+function clearWait() {
+  clearTimeout(waitTimer)
+  waitTimer = undefined
+  delayed.value = null
+}
+function watchProgress(stage: WaitStage, seconds: number) {
+  clearWait()
+  waitTimer = setTimeout(() => {
+    waitTimer = undefined
+    delayed.value = stage
+  }, seconds * 1000)
+}
 /** 0–1 of the download, or null once it is past that. */
 const fraction = ref<number | null>(0)
 const quality = ref<Mv3dQuality>('light')
@@ -112,6 +135,10 @@ const staging = computed(() => ({
 let sent = staging.value
 
 function load(next: Mv3dQuality) {
+  drawn = false
+  watchProgress('resources', 45)
+  lastStage.value = '资源准备'
+  startup.value = null
   progress.value = '正在准备…'
   fraction.value = 0
   send({
@@ -133,24 +160,34 @@ function countLoad(status: 'done' | 'failed') {
 function onMessage(event: MessageEvent<Mv3dMessage>) {
   const message = event.data
   if (event.source !== iframe.value?.contentWindow || event.origin !== origin || message?.from !== '3dmv') return
+  if (typeof message !== 'object') return
+  if ('id' in message && message.id != null && message.id !== props.track.musicId) return
   if (message.type === 'ready') {
     sendRender()
     sendView()
     sync()
     load(quality.value)
   } else if (message.type === 'login') {
+    clearWait()
     phase.value = 'login'
     void account.refresh(true)
   } else if (message.type === 'progress') {
+    if (phase.value !== 'loading' && !switching.value) return
+    watchProgress('resources', 45)
+    lastStage.value = message.stage === 'download' ? '下载资源' : message.stage === 'assemble' ? '场景装配' : '着色器预编译'
     if (message.stage === 'download') {
       fraction.value = message.total ? message.done / message.total : 0
       progress.value = `正在下载 ${megabytes(message.done)} / ${megabytes(message.total)}`
     } else {
       fraction.value = null
-      progress.value = '正在载入场景…'
+      progress.value = message.stage === 'shaders' ? '正在准备着色器…' : '正在载入场景…'
     }
   } else if (message.type === 'loaded') {
+    clearWait()
     countLoad('done')
+    startup.value = settings.fps ? readMvTiming(message.startup) : null
+    drawn = !!startup.value && startup.value.firstFrame !== null
+    if (startup.value && !drawn) watchProgress('drawing', 15)
     phase.value = 'ready'
     switching.value = false
     quality.value = message.quality
@@ -163,9 +200,24 @@ function onMessage(event: MessageEvent<Mv3dMessage>) {
     undressed.value = message.undressed ?? []
     sync()
   } else if (message.type === 'stats') {
+    if (phase.value !== 'ready' || switching.value || !settings.fps) return
     fps.value = Math.round(message.fps)
+    const timing = readMvTiming(message.startup)
+    if (timing) startup.value = timing
+    if (message.fps > 0 && (!timing || timing.firstFrame !== null)) {
+      drawn = true
+      clearWait()
+    }
+  } else if (message.type === 'error' && message.id === null && phase.value === 'ready') {
+    // Old players can only report a process-wide error. Give transient errors a
+    // chance to recover. A late stats message cancels the non-blocking prompt.
+    if (!drawn && !waitTimer && !delayed.value) watchProgress('drawing', 8)
   } else if (message.type === 'error' && (message.id !== null || phase.value === 'loading')) {
+    clearWait()
     countLoad('failed')
+    panel.value = null
+    startup.value = settings.fps ? readMvTiming(message.startup) : null
+    if (startup.value) lastStage.value = startup.value.phase
     phase.value = 'error'
     switching.value = false
   }
@@ -205,7 +257,16 @@ watch([staging, switching, phase], () => {
 })
 
 const frameKey = ref(0)
-function retry() {
+function retry(lower = temporaryLow.value) {
+  drawn = false
+  watchProgress('connection', 15)
+  temporaryLow.value = lower
+  switching.value = false
+  startup.value = null
+  lastStage.value = '资源准备'
+  fraction.value = 0
+  fps.value = null
+  progress.value = '正在准备…'
   loadCounted = false
   phase.value = 'loading'
   quality.value = 'light'
@@ -278,10 +339,16 @@ const stickStyle = computed(() => {
 
 const fps = ref<number | null>(null)
 function sendRender() {
-  send({ type: 'render', height: settings.height, stats: settings.fps, uncapped: settings.uncapped })
+  send({ type: 'render', height: renderHeight.value, stats: settings.fps, uncapped: settings.uncapped })
 }
-watch([() => settings.height, () => settings.fps, () => settings.uncapped], () => {
+watch([renderHeight, () => settings.fps, () => settings.uncapped], () => {
   fps.value = null
+  if (!settings.fps) {
+    // A first-frame confirmation will no longer be sent. Keep any separate
+    // handshake or download watchdog alive.
+    if (phase.value === 'ready' && !switching.value && startup.value?.firstFrame === null) clearWait()
+    startup.value = null
+  }
   sendRender()
 })
 
@@ -298,11 +365,12 @@ watch([phase, playing], () => {
 })
 onBeforeUnmount(() => cancelAnimationFrame(tickFrame))
 function setHeight(height: Mv3dHeight) {
+  temporaryLow.value = false
   if (settings.height === height) return
   settings.height = height
   trackEvent('mv-3d-resolution', { height })
 }
-const resolutionLabel = computed(() => MV3D_RESOLUTIONS.find((item) => item.value === settings.height)?.label)
+const resolutionLabel = computed(() => MV3D_RESOLUTIONS.find((item) => item.value === renderHeight.value)?.label)
 
 // ----- lyrics -----
 
@@ -492,6 +560,7 @@ function onKeydown(event: KeyboardEvent) {
 
 let resizeObserver: ResizeObserver | undefined
 onMounted(() => {
+  watchProgress('connection', 15)
   window.addEventListener('message', onMessage)
   document.addEventListener('fullscreenchange', onFullscreenChange)
   document.addEventListener('visibilitychange', onVisible)
@@ -503,6 +572,7 @@ onMounted(() => {
   for (const box of [body.value, frame.value, bar.value]) if (box) resizeObserver.observe(box)
 })
 onBeforeUnmount(() => {
+  clearWait()
   clearInterval(syncTimer)
   clearTimeout(hideTimer)
   clearTimeout(clickTimer)
@@ -565,9 +635,20 @@ onBeforeUnmount(() => {
               <button class="mv3-chip" @click.stop="login"><LogIn class="h-3.5 w-3.5" /> 重新登录</button>
             </template>
             <template v-else>
-              <p class="mv3-note">3D MV 载入失败，可能是网络中断，或设备内存不足</p>
-              <button class="mv3-chip" @click.stop="retry"><RotateCw class="h-3.5 w-3.5" /> 重试</button>
+              <p class="mv3-note">3D MV 载入失败 · 最后阶段为{{ lastStage }}</p>
             </template>
+            <p v-if="phase === 'loading' && delayed" role="status" class="mv3-note">
+              {{ delayed === 'connection' ? '播放器尚未响应' : '暂未收到新进度' }}，可继续等候或重试
+            </p>
+            <div v-if="phase === 'error' || (phase === 'loading' && delayed)" class="mv3-retries">
+              <button class="mv3-chip" @click.stop="retry()"><RotateCw class="h-3.5 w-3.5" /> 重试</button>
+              <button v-if="renderHeight > 720" class="mv3-chip" @click.stop="retry(true)">本次用 720p 重试</button>
+            </div>
+          </div>
+          <div v-else-if="delayed" class="mv3-retries mv3-delayed" role="status" @pointerdown.stop @click.stop>
+            <span>{{ delayed === 'drawing' ? '还没看到画面？' : '暂未收到新进度' }}</span>
+            <button class="mv3-chip" @click.stop="retry()">重试</button>
+            <button class="mv3-chip" @click.stop="clearWait">继续等候</button>
           </div>
 
           <div v-if="phase === 'ready' && timedLyrics" class="mv3-lyrics">
@@ -622,9 +703,10 @@ onBeforeUnmount(() => {
         <div class="mv3-setting">
           <span class="mv3-label">分辨率</span>
           <div class="mv3-tabs" role="group" aria-label="分辨率">
-            <button v-for="item in MV3D_RESOLUTIONS" :key="item.value" class="mv3-tab" :class="{ on: settings.height === item.value }" :aria-pressed="settings.height === item.value" @click="setHeight(item.value)">{{ item.label }}</button>
+            <button v-for="item in MV3D_RESOLUTIONS" :key="item.value" class="mv3-tab" :class="{ on: renderHeight === item.value }" :aria-pressed="renderHeight === item.value" @click="setHeight(item.value)">{{ item.label }}</button>
           </div>
-          <p class="mv3-hint">越高越清晰，也越吃显卡；画面卡顿时调低。不用重新下载。</p>
+          <p v-if="temporaryLow" class="mv3-hint">本次临时使用 720p。<button type="button" class="mv3-link" @click="temporaryLow = false">恢复到 {{ settings.height }}p</button></p>
+          <p v-else class="mv3-hint">越高越清晰，也越吃显卡；画面卡顿时调低。不用重新下载。</p>
         </div>
         <div class="mv3-setting">
           <span class="mv3-label">帧率上限</span>
@@ -637,6 +719,11 @@ onBeforeUnmount(() => {
           <span class="mv3-label">显示帧率</span>
           <input v-model="settings.fps" type="checkbox" class="toggle toggle-sm" />
         </label>
+        <div v-if="settings.fps && startup" class="mv3-load-stats" aria-label="启动耗时">
+          <b>{{ phase === 'error' ? '失败前累计' : startup.firstFrame === null ? '场景就绪' : '首次绘制' }} {{ startup.elapsed }} ms</b>
+          <span>准备 {{ startup.prepare }} · 装配 {{ startup.scene }} · 着色器 {{ startup.shaders }} · 等首帧 {{ startup.firstFrame ?? '…' }}</span>
+          <span>其中下载 {{ startup.download }} · 解码 {{ startup.decode }} ms，可能重叠</span>
+        </div>
         <template v-if="settings.lyrics">
           <div class="mv3-setting">
             <span class="mv3-label">歌词下方</span>
@@ -875,6 +962,39 @@ onBeforeUnmount(() => {
   overflow: hidden;
   padding: 1rem;
   text-align: center;
+}
+
+.mv3-retries {
+  position: relative;
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.mv3-delayed {
+  position: absolute;
+  z-index: 1;
+  inset: 8% 3% auto;
+  margin-inline: auto;
+  width: fit-content;
+  align-items: center;
+  padding: 0.4rem 0.65rem;
+  border-radius: 0.8rem;
+  background: rgb(0 0 0 / 0.78);
+  color: white;
+  font-size: 0.8rem;
+}
+
+.mv3-load-stats {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.625rem;
+  border-radius: 0.625rem;
+  background: #82928f1a;
+  font-size: 0.75rem;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .mv3-glow {
