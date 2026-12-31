@@ -65,6 +65,7 @@ function loadStoredMusicsViewState(): StoredMusicsViewState | null {
 import { displayImageUrl } from '@/utils/derivedAssets'
 import { ref, shallowRef, computed, onMounted, watch, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { musicTrailKey, musicTrail, saveMusicTrail } from '@/utils/musicTrail'
 import { useMasterStore } from '@/stores/master'
 import { useSettingsStore } from '@/stores/settings'
 import { useAccountStore } from '@/stores/account'
@@ -483,7 +484,30 @@ const pageSize = 30
 const currentPage = computed(() => Number(route.query.page) || 1)
 
 // 无限滚动 (List视图)
-const displayedCount = ref(30)
+const songTrail = musicTrailKey()
+const returnKey = history.state?.songListTrail
+const trailContext = computed(() => ({
+  revision: masterStore.cacheRevision, spoilers: settingsStore.showSpoilers, owner: accountStore.currentUserId,
+}))
+const returnOrigin = computed(() => musicTrail(returnKey, trailContext.value, route.fullPath)?.origin)
+const displayedCount = ref(Math.max(30, returnOrigin.value?.count ?? 0))
+if (returnOrigin.value && viewMode.value === 'level') expandedLevels.value = new Set(returnOrigin.value.levels)
+
+function captureSong(event: MouseEvent) {
+  if (event.button || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+  const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[data-song-id]')
+  if (!link || link.target === '_blank') return
+  const ordered = viewMode.value === 'level'
+    ? levelGroupedMusics.value.filter(group => expandedLevels.value.has(group.level)).flatMap(group => group.musics ?? [])
+    : filteredMusics.value
+  if (saveMusicTrail(songTrail, ordered, trailContext.value, {
+    levels: [...expandedLevels.value], id: Number(link.dataset.songId), count: displayedCount.value, top: link.getBoundingClientRect().top, path: route.fullPath,
+  })) history.replaceState({ ...history.state, songListTrail: songTrail }, '')
+}
+
+function songTarget(id: number) {
+  return { path:'/musics/'+id, state:{songTrail} }
+}
 const loadMoreTrigger = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | null = null
 const enableHeavyAnimation = computed(() => !hasSuiteData.value)
@@ -1115,6 +1139,7 @@ async function loadData() {
   } catch (error) {
     console.error('加载歌曲数据失败:', error)
   } finally {
+    if (returnOrigin.value && viewMode.value === 'list') displayedCount.value = Math.max(30, returnOrigin.value.count)
     isLoading.value = false
   }
 }
@@ -1279,7 +1304,7 @@ onMounted(() => {
   // 从缓存加载成绩，不调用 API
   loadFromCache()
   // 顶栏搜索按钮进入 /musics/search 时直接聚焦搜索框
-  if (route.name === 'MusicSearch') {
+  if (route.name === 'MusicSearch' && !returnOrigin.value) {
     void nextTick(() => searchInputRef.value?.focus())
   }
 })
@@ -1361,7 +1386,8 @@ watch(totalPages, (pages) => {
 </script>
 
 <template>
-  <div>
+  <div :data-musics-loaded="isLoading ? undefined : true" :data-return-music="returnOrigin?.id"
+    :data-return-top="returnOrigin?.top" @click.capture="captureSong">
     <PageHeader title="歌曲" description="按歌名、译名、别名、作曲者或读音查找，可以按难度、分类筛选，也能直接试听。" class="mb-5">
       <template #icon><MusicIcon /></template>
       <template #actions>
@@ -1851,7 +1877,7 @@ watch(totalPages, (pages) => {
           </button>
           <!-- 封面墙（仅展开时渲染） -->
           <div v-if="expandedLevels.has(group.level)" class="flex flex-wrap gap-1.5 sm:gap-2 bg-base-100 p-2 sm:p-3 rounded-xl border border-base-300 mt-1.5">
-            <RouterLink v-for="music in group.musics" :key="music.id" :to="`/musics/${music.id}`" class="relative group block shrink-0">
+            <RouterLink v-for="music in group.musics" :key="music.id" :to="songTarget(music.id)" :data-song-id="music.id" class="relative group block shrink-0">
               <AssetImage 
                 :src="getMusicThumbnailUrl(music.id)" 
                 :alt="music.title"
@@ -1915,7 +1941,7 @@ watch(totalPages, (pages) => {
                   </div>
                 </td>
                 <td class="p-2">
-                  <RouterLink :to="`/musics/${music.id}`" class="hover:text-primary">
+                  <RouterLink :to="songTarget(music.id)" :data-song-id="music.id" class="hover:text-primary">
                     <div class="font-medium truncate max-w-[200px] lg:max-w-[400px]">{{ musicMainTitle(music) }}</div>
                     <div v-if="getTranslation(music)" class="text-xs text-base-content/50 truncate max-w-[200px] lg:max-w-[400px]">{{ getTranslation(music) }}</div>
                     <div v-if="searchMatches?.get(music.id)?.alias" class="text-xs text-primary truncate max-w-[200px] lg:max-w-[400px]">别名：{{ searchMatches.get(music.id)?.alias }}</div>
@@ -1986,7 +2012,7 @@ watch(totalPages, (pages) => {
               <MusicPlayButton :music-id="music.id" :title="music.title" class="absolute bottom-1 right-1 !h-7 !w-7" />
             </div>
             <div class="flex-1 min-w-0 flex flex-col gap-1">
-              <RouterLink :to="`/musics/${music.id}`" class="hover:text-primary">
+              <RouterLink :to="songTarget(music.id)" :data-song-id="music.id" class="hover:text-primary">
                 <div class="font-medium truncate text-sm leading-tight">{{ musicMainTitle(music) }}</div>
                 <div v-if="getTranslation(music)" class="text-xs text-base-content/50 truncate leading-tight">{{ getTranslation(music) }}</div>
                 <div v-if="searchMatches?.get(music.id)?.alias" class="text-xs text-primary truncate leading-tight">别名：{{ searchMatches.get(music.id)?.alias }}</div>
@@ -2063,6 +2089,7 @@ watch(totalPages, (pages) => {
         <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
           <MusicCard
             v-for="music in paginatedMusics"
+            :song-trail="songTrail"
             :id="music.id"
             :key="music.id"
             :title="musicMainTitle(music)"

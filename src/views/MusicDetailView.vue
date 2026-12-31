@@ -21,6 +21,7 @@ import AssetImage from '@/components/AssetImage.vue'
 import MusicLyrics from '@/components/MusicLyrics.vue'
 import LiveScrubber from '@/components/player/LiveScrubber.vue'
 import SingerAvatars from '@/components/player/SingerAvatars.vue'
+import MusicTrailNav from '@/components/MusicTrailNav.vue'
 import MusicQueueButton from '@/components/player/MusicQueueButton.vue'
 import MvPlayer from '@/components/player/MvPlayer.vue'
 import Mv3dPlayer from '@/components/player/Mv3dPlayer.vue'
@@ -1310,6 +1311,7 @@ const isExpired = computed(() => {
             <button class="btn btn-ghost btn-sm gap-2 pl-0" @click="goBack">
               <ChevronLeft class="w-4 h-4" /> 返回列表
             </button>
+            <MusicTrailNav :id="musicId" />
           </div>
 
           <!-- 头部：封面、曲名与播放操作 -->
@@ -2084,6 +2086,11 @@ const isExpired = computed(() => {
 }
 
 .music-back {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:.5rem;
   margin-bottom: 1rem;
 }
 

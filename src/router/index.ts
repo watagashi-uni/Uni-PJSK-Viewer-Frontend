@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import { shallowRef } from 'vue'
+import { restoreMusicList } from '@/utils/musicTrail'
 import { trackPageview } from '@/utils/analytics'
 
 const ROUTE_LOADING_DELAY_MS = 150
@@ -338,6 +339,9 @@ const router = createRouter({
     history: createWebHistory(),
     routes,
     scrollBehavior(to, from, savedPosition) {
+        if (savedPosition && history.state?.songListTrail && /^\/musics(?:\/search)?\/?$/.test(to.path) && /^\/musics\/\d+\/?$/.test(from.path)) {
+            return restoreMusicList(savedPosition, () => router.currentRoute.value.fullPath === to.fullPath)
+        }
         // 后退/前进：等列表数据渲染出足够高度后再恢复位置，避免被截断回顶部
         if (savedPosition) {
             const cards = to.path === '/cards' && /^\/cards\/\d+\/?$/.test(from.path) && !!history.state?.cardListTrail

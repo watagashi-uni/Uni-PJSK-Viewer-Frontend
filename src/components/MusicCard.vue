@@ -12,6 +12,7 @@ import { formatPlayLevel } from '@/utils/playLevel'
 
 const props = defineProps<{
   id: number
+  songTrail?: string
   title: string
   translation?: string
   // 搜索时靠这个别名匹配到的
@@ -124,7 +125,8 @@ function selectArtist() {
         <h3 class="font-bold text-sm leading-tight line-clamp-2" :title="title">
           <!-- 拉伸链接: 覆盖整张卡片, 作曲者筛选按钮作为兄弟元素置于其上 -->
           <RouterLink
-            :to="`/musics/${id}`"
+            :to="songTrail ? { path: '/musics/'+id, state:{songTrail} } : '/musics/'+id"
+            :data-song-id="songTrail ? id : undefined"
             class="outline-none after:absolute after:inset-0 after:z-10 after:content-['']"
           >
             {{ title }}
