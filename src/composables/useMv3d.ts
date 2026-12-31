@@ -22,24 +22,33 @@ function cached(): SongSizes | null {
 }
 
 const sizes = shallowRef<SongSizes | null>(cached())
+const indexState = shallowRef<'loading' | 'ready' | 'failed'>('loading')
 let request: Promise<void> | null = null
 
 async function loadSizes() {
+  indexState.value = 'loading'
   for (let attempt = 0; ; attempt++) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 10_000)
     try {
-      const response = await fetch(INDEX_URL)
+      const response = await fetch(INDEX_URL, { signal: controller.signal })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const rows = await response.json() as SongSizes
+      if (!rows || typeof rows !== 'object' || Array.isArray(rows) || Object.values(rows).some(n => !Number.isFinite(n) || n < 0)) throw new Error('Invalid song list')
       sizes.value = rows
+      indexState.value = 'ready'
       try { localStorage.setItem(CACHE_KEY, JSON.stringify(rows)) } catch { /* Full or blocked: asked for again next time. */ }
       return
     } catch {
       const wait = RETRY_MS[attempt]
       if (wait === undefined) {
+        indexState.value = 'failed'
         request = null
         return
       }
       await new Promise((resolve) => setTimeout(resolve, wait))
+    } finally {
+      clearTimeout(timer)
     }
   }
 }
@@ -48,25 +57,17 @@ async function loadSizes() {
 export function useMv3d() {
   request ??= loadSizes()
   return {
+    indexState,
+    reload: () => {
+      if (indexState.value !== 'loading') request = loadSizes()
+      return request
+    },
     has: (musicId: number) => (sizes.value?.[musicId] ?? 0) > 0,
     sizeOf: (musicId: number) => sizes.value?.[musicId] ?? 0,
   }
 }
 
-/** Set while the visitor is away signing in, so the song page opens its 3D MV again when they are back. */
-const RETURN_KEY = 'mv3dReturn'
-export function rememberMv3d(musicId: number) {
-  try { sessionStorage.setItem(RETURN_KEY, String(musicId)) } catch { /* They press the button once more. */ }
-}
-export function takeRememberedMv3d(musicId: number): boolean {
-  try {
-    if (sessionStorage.getItem(RETURN_KEY) !== String(musicId)) return false
-    sessionStorage.removeItem(RETURN_KEY)
-    return true
-  } catch {
-    return false
-  }
-}
+export { rememberMv3d } from '@/utils/mv3dReturn'
 
 export type Mv3dCamera = 'original' | 'follow' | 'free' | 'front' | 'top'
 export type Mv3dQuality = 'light' | 'full'

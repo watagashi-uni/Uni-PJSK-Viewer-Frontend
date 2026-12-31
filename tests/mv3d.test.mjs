@@ -67,3 +67,46 @@ test('a solo needs exactly one singer, who is on stage', () => {
   assert.equal(soloSinger(leads, [{ type: 'outside', id: 1 }]), null)
   assert.equal(soloSinger(leads, []), null)
 })
+
+test('MV return expires, belongs to one song and cannot cancel a later one', () => {
+  const { rememberMv3d, pendingMv3d, forgetMv3d, RETURN_WINDOW_MS } = load('mv3dReturn')
+  const data = new Map()
+  const realNow = Date.now
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  let now = 10_000
+  try {
+    Date.now = () => now
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+      getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key),
+    } })
+    rememberMv3d(7)
+    assert.equal(pendingMv3d(9), null)
+    const first = pendingMv3d(7)
+    assert.deepEqual(first, {musicId:7, until:now+RETURN_WINDOW_MS})
+    now += 5
+    rememberMv3d(7)
+    forgetMv3d(first)
+    assert.ok(pendingMv3d(7))
+    now += RETURN_WINDOW_MS
+    assert.equal(pendingMv3d(7), null)
+    assert.equal(data.size, 0)
+    data.set('mv3dReturn','7')
+    const legacy = pendingMv3d(7)
+    assert.equal(legacy.musicId, 7)
+    forgetMv3d(legacy)
+    assert.equal(data.size, 0)
+    for (const raw of ['?','null','{}','-1','{"musicId":7,"until":9999999999}']) {
+      data.set('mv3dReturn',raw)
+      assert.equal(pendingMv3d(7), null)
+      assert.equal(data.size, 0)
+    }
+    Object.defineProperty(globalThis, 'sessionStorage', {configurable:true,get(){throw Error('blocked')}})
+    rememberMv3d(7)
+    assert.equal(pendingMv3d(7),null)
+    forgetMv3d(first)
+  } finally {
+    Date.now = realNow
+    if (descriptor) Object.defineProperty(globalThis,'sessionStorage',descriptor)
+    else delete globalThis.sessionStorage
+  }
+})

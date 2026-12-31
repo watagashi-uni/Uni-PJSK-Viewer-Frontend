@@ -152,3 +152,14 @@ and motion selection, view controls, retry after a failure).
 `npm run test:costume-preview:browser` loads real models in a browser against a
 dev server at `http://127.0.0.1:5178` (or `BASE_URL`); set `CHROMIUM_PATH` to
 use a local Chromium executable.
+
+### 3D MV 登录回跳
+
+当前标签页在离开歌曲去登录或绑定前记下曲号和到期时间，30 分钟有效。回到原曲时等待新的曲目清单与账号状态，按原有权限和用户协议继续。未登录、未绑定、无法刷新、曲目缺失和演唱版本不兼容时显示对应操作，不自动跳回登录页。关闭提示、切走、过期或已进入协议步骤就结束本次回跳。禁用标签页存储时仍可手动点 3D MV。
+
+使用模拟曲目验证，可运行以下命令。浏览器脚本需要 Playwright Chromium，也可通过环境变量 CHROMIUM_PATH 指定本机 Chromium。
+
+~~~sh
+node --test tests/mv3d.test.mjs
+node tests/mv-return-browser.mjs
+~~~

@@ -24,7 +24,9 @@ import SingerAvatars from '@/components/player/SingerAvatars.vue'
 import MusicQueueButton from '@/components/player/MusicQueueButton.vue'
 import MvPlayer from '@/components/player/MvPlayer.vue'
 import Mv3dPlayer from '@/components/player/Mv3dPlayer.vue'
-import { megabytes, takeRememberedMv3d, useMv3d } from '@/composables/useMv3d'
+import Mv3dReturnNotice from '@/components/Mv3dReturnNotice.vue'
+import { pendingMv3d } from '@/utils/mv3dReturn'
+import { megabytes, useMv3d } from '@/composables/useMv3d'
 import { useMv3dTerms } from '@/composables/useMv3dTerms'
 import { useWebAccountStore } from '@/stores/webAccount'
 import { usePlaylistDialog } from '@/composables/usePlaylists'
@@ -415,6 +417,17 @@ const hasMv3d = computed(() => mv3d.has(musicId.value))
 const mv3dReleased = computed(() => !!music.value && (music.value.publishedAt <= Date.now() || webAccount.spoiler3d))
 // 没登录、没绑 QQ 时也显示，点了才提示。Connect Live 的录音和游戏内 3D MV 的时间轴对不上
 const canMv3d = computed(() => hasMv3d.value && mv3dReleased.value && !!currentTrack.value && currentTrack.value.vocalType !== 'connect_live')
+const mv3dReturning = ref(!!pendingMv3d(musicId.value))
+const compatibleVocal = computed(() => vocals.value.findIndex(vocal => vocal.musicVocalType !== 'connect_live'))
+const returnAvailability = computed(() => {
+  if (isLoading.value) return 'loading'
+  if (!music.value || !mv3dReleased.value || spoilerHidden.value || isExpired.value || !currentTrack.value) return 'song'
+  if (mv3d.indexState.value === 'loading') return 'loading'
+  if (mv3d.indexState.value === 'failed') return 'index'
+  if (!hasMv3d.value) return 'missing'
+  if (currentTrack.value.vocalType === 'connect_live') return compatibleVocal.value >= 0 ? 'vocal' : 'song'
+  return 'ready'
+})
 const mv3dShown = ref(false)
 const mv3dAsking = ref(false)
 async function toggleMv3d(quiet = false) {
@@ -422,16 +435,20 @@ async function toggleMv3d(quiet = false) {
     mv3dShown.value = false
     return
   }
-  if (mv3dAsking.value) return
+  if (mv3dAsking.value || !canMv3d.value || spoilerHidden.value) return
+  mv3dReturning.value = false
   mv3dAsking.value = true
   const id = musicId.value
-  await mv3dTerms.open(id, () => { if (id === musicId.value) void showMv3d() }, quiet)
-  if (!quiet) trackEvent('mv-3d', { result: !webAccount.signedIn ? 'login' : !webAccount.qq ? 'bind' : 'open' })
-  mv3dAsking.value = false
+  try {
+    await mv3dTerms.open(id, () => { if (id === musicId.value) void showMv3d() }, quiet)
+    if (!quiet) trackEvent('mv-3d', { result: !webAccount.signedIn ? 'login' : !webAccount.qq ? 'bind' : 'open' })
+  } finally {
+    mv3dAsking.value = false
+  }
 }
 async function showMv3d() {
   // 看协议期间可能已经换了歌
-  if (!canMv3d.value) return
+  if (!canMv3d.value || spoilerHidden.value || !webAccount.signedIn || !webAccount.qq || webAccount.verified === false) return
   mv3dShown.value = true
   mvShown.value = false
   await nextTick()
@@ -442,11 +459,7 @@ const actionColumns = computed(() => {
   const most = 5 + Number(canKtv.value) + Number(canMv3d.value)
   return most > 5 ? Math.ceil(most / 2) : most - Number(!isActiveSong.value)
 })
-watch(canMv3d, (value) => {
-  if (!value) mv3dShown.value = false
-  // 从登录页回来：接着打开刚才那首的 3D MV；没登录就回来的不再追问
-  else if (!mv3dShown.value && takeRememberedMv3d(musicId.value)) void toggleMv3d(true)
-}, { immediate: true })
+watch(canMv3d, (value) => { if (!value) mv3dShown.value = false })
 // 换了一首歌，或这个版本没有 MV：收起
 watch(musicId, () => {
   mvShown.value = false
@@ -1024,6 +1037,10 @@ async function loadData() {
 
     // 检查是否过期，受剧透过滤控制
     if (isExpired.value && !settingsStore.showSpoilers) {
+      if (mv3dReturning.value) {
+        music.value = null
+        return
+      }
       router.push('/musics')
       return
     }
@@ -1260,6 +1277,15 @@ const isExpired = computed(() => {
 
 <template>
   <div class="max-w-6xl mx-auto sm:px-4">
+    <Mv3dReturnNotice
+      v-if="mv3dReturning"
+      :music-id="musicId"
+      :availability="returnAvailability"
+      @resume="toggleMv3d(true)"
+      @retry-list="mv3d.reload()"
+      @change-vocal="selectVocal(compatibleVocal)"
+      @dismiss="mv3dReturning = false"
+    />
     <div v-if="isLoading" class="flex justify-center py-20">
       <span class="loading loading-spinner loading-lg text-primary"></span>
     </div>
@@ -1725,6 +1751,7 @@ const isExpired = computed(() => {
 
     <div v-else class="text-center py-20">
       <p class="text-base-content/60 text-lg">未找到该歌曲</p>
+      <button class="btn btn-ghost btn-sm mt-3" @click="goBack">返回歌曲列表</button>
     </div>
 
     <!-- 谱面 SVG 预览弹窗 -->
