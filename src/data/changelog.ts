@@ -14,6 +14,12 @@ export interface Release {
  */
 export const releases: Release[] = [
   {
+    version: '2.28.2', date: '2027-01-02', title: '换浏览器的提示更简单',
+    changes: [
+      '提示换用 Chrome 的页面精简了说明。手机上装不了 Chrome 时，可以改用 Edge。',
+    ],
+  },
+  {
     version: '2.28.1', date: '2027-01-02', title: '更多内置浏览器会提示换用 Chrome 或 Safari',
     changes: [
       '在 QQ、微信、抖音、B 站、知乎等 App 里，以及用 QQ 浏览器、夸克、荣耀和 OPPO 自带浏览器打开时，会提示换用 Chrome（iPhone、iPad 是 Safari），并给出下载链接。',

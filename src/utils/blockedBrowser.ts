@@ -66,7 +66,7 @@ export function wayOut(ua = navigator.userAgent, platform = navigator.platform, 
     return {
       name: 'Chrome',
       downloads: [['下载 Chrome', 'https://www.google.cn/chrome/'], ['下载 Edge（应用宝）', 'https://sj.qq.com/appdetail/com.microsoft.emmx']],
-      note: '安卓版 Chrome 要通过 Google Play 安装。手机上没有 Google Play 的话，用 Edge 也可以，或者在自带的应用商店里搜。',
+      note: '手机上装不了 Chrome 的话，用 Edge 也可以，或者在自带的应用商店里搜。',
     }
   }
   return {
