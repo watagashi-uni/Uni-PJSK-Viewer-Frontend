@@ -113,17 +113,27 @@
     })()
   </script>
   <script type="module">
-    import { detectInAppBrowser, renderUnsupportedBrowserNotice } from '/src/utils/browserSupport'
+    import { blockedBrowser, showBlockedPage } from '/src/utils/blockedBrowser'
+    import { linkWithLibrary, receiveLibrary } from '/src/utils/carriedLibrary'
     import '/src/pwa'
     import { installStartupRecovery } from '/src/utils/startupRecovery'
 
     installStartupRecovery()
 
-    const inAppBrowser = detectInAppBrowser(navigator.userAgent)
-    if (inAppBrowser) {
+    const blocked = blockedBrowser()
+    if (blocked) {
       window.__markPwaAppStarted?.()
-      renderUnsupportedBrowserNotice(inAppBrowser)
+      const link = linkWithLibrary()
+      showBlockedPage(document.getElementById('app'), blocked, {
+        site: 'Uni PJSK Viewer',
+        icon: '/pwa-icon-192.png',
+        why: '播放、下载和登录在这里经常失败，也可能丢失进度。',
+        link,
+        about: link && '链接里带着你在这里存的歌单、衣装和设置，打开后可以选择存到新浏览器，所以不要发给别人。从右上角菜单打开不会带上这些。',
+      })
     } else {
+      // 要在路由读取网址之前把带来的内容从网址里取走
+      receiveLibrary()
       import('/src/main.ts')
     }
   </script>

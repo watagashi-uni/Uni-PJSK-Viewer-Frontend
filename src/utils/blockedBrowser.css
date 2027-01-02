@@ -1,0 +1,134 @@
+.blocked-browser {
+  --blocked-bg: #f3f5f8;
+  --blocked-card: #ffffff;
+  --blocked-line: #e0e4ea;
+  --blocked-ink: #1a2130;
+  --blocked-ink-2: #566074;
+  --blocked-accent: #087f94;
+  --blocked-on-accent: #ffffff;
+  display: grid;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px 16px;
+  place-items: center;
+  background: var(--blocked-bg);
+  color: var(--blocked-ink);
+  font: 16px/1.7 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
+  text-align: left;
+}
+
+@media (prefers-color-scheme: dark) {
+  .blocked-browser {
+    --blocked-bg: #12151b;
+    --blocked-card: #1b1f27;
+    --blocked-line: #2d333f;
+    --blocked-ink: #e6e9ee;
+    --blocked-ink-2: #a3adbd;
+    --blocked-accent: #48c9dc;
+    --blocked-on-accent: #05262c;
+  }
+}
+
+.blocked-browser section {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 30rem;
+  padding: 28px 24px;
+  border: 1px solid var(--blocked-line);
+  border-radius: 16px;
+  background: var(--blocked-card);
+}
+
+.blocked-browser p {
+  margin: 12px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.blocked-browser [hidden] {
+  display: none;
+}
+
+.blocked-browser .blocked-browser-site {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  color: var(--blocked-ink-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.blocked-browser-site img {
+  width: 28px;
+  height: 28px;
+  margin-right: 10px;
+  border-radius: 7px;
+}
+
+.blocked-browser h1 {
+  margin: 16px 0 0;
+  color: inherit;
+  font: inherit;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.blocked-browser button,
+.blocked-browser-downloads a {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 1px solid var(--blocked-line);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.blocked-browser button {
+  margin-top: 20px;
+  border-color: transparent;
+  background: var(--blocked-accent);
+  color: var(--blocked-on-accent);
+}
+
+.blocked-browser :is(button, a):focus-visible {
+  outline: 3px solid var(--blocked-accent);
+  outline-offset: 2px;
+}
+
+.blocked-browser-downloads a {
+  margin-top: 10px;
+}
+
+.blocked-browser .blocked-browser-url {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--blocked-bg);
+  font-size: 14px;
+  word-break: break-all;
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+.blocked-browser .blocked-browser-note {
+  color: var(--blocked-ink-2);
+  font-size: 14px;
+}
+
+.blocked-browser-copy {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}

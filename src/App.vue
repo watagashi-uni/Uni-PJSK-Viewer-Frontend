@@ -28,6 +28,7 @@ import { usePlayerStore } from '@/stores/player'
 import { useGlobalSearch } from '@/composables/useGlobalSearch'
 import { frontendVersion } from '@/data/changelog'
 import { loadedForUpdate, setUpdateGuard } from '@/pwa'
+import { takeReceivedLibrary } from '@/utils/carriedLibrary'
 
 // 搜索面板的代码不进首屏包；空闲时预取，第一次按快捷键就能立刻输入。
 // 这里只是组件代码，搜索用的数据仍然等到面板打开才加载
@@ -76,6 +77,8 @@ onMounted(async () => {
   }
   settingsStore.initialize()
   libraryStore.initialize()
+  const carried = takeReceivedLibrary()
+  if (carried) libraryStore.merge(carried)
   bindPreferences()
   webAccountStore.initialize()
   globalSearch.installHotkeys()

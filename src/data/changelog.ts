@@ -14,6 +14,13 @@ export interface Release {
  */
 export const releases: Release[] = [
   {
+    version: '2.28.1', date: '2027-01-02', title: '更多内置浏览器会提示换用 Chrome 或 Safari',
+    changes: [
+      '在 QQ、微信、抖音、B 站、知乎等 App 里，以及用 QQ 浏览器、夸克、荣耀和 OPPO 自带浏览器打开时，会提示换用 Chrome（iPhone、iPad 是 Safari），并给出下载链接。',
+      '在这些浏览器里存过的歌单、衣装和设置，可以跟着「复制本页链接」一起带到新浏览器。',
+    ],
+  },
+  {
     version: '2.28.0', date: '2027-01-01', title: '连续看卡、听歌与选段练习',
     changes: [
       '按列表的筛选顺序浏览上一张和下一张卡片，返回时定位到原卡。歌曲详情也支持连续切换，不打断正在播放的试听。',

@@ -19,7 +19,8 @@
     "test:story:browser": "node tests/story-player-browser.mjs",
     "test:translations": "node --test tests/translations.test.mjs tests/masterClient.test.mjs",
     "test:chart-rating": "node --test tests/chartRating.test.mjs",
-    "test:chart-versions": "node --test tests/chartVersions.test.mjs"
+    "test:chart-versions": "node --test tests/chartVersions.test.mjs",
+    "test:blocked-browser": "node --test tests/blockedBrowser.test.mjs"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
